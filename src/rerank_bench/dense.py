@@ -17,11 +17,13 @@ class DenseRetriever:
         model_name: str = "BAAI/bge-small-en-v1.5",
         query_prefix: str = BGE_QUERY_PREFIX,
         cache_dir: str | Path | None = "cache",
+        device: str = "cpu",
     ):
         self.model_name = model_name
         self.query_prefix = query_prefix
         self.cache_dir = Path(cache_dir) if cache_dir else None
-        self.model = SentenceTransformer(model_name)
+        self.device = device
+        self.model = SentenceTransformer(model_name, device=device)
         self.doc_ids: list[str] = []
         self.doc_vecs: np.ndarray | None = None
 

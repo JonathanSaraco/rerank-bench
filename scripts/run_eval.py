@@ -55,6 +55,7 @@ def main() -> None:
     p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
     p.add_argument("--rerank-model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
     p.add_argument("--out", default="results")
+    p.add_argument("--device", default="cpu", help="cpu, mps, or cuda")
     args = p.parse_args()
 
     data = load_beir(args.dataset, args.max_queries, args.max_docs)
@@ -65,7 +66,7 @@ def main() -> None:
     # --- First stages ---
     bm25 = BM25Retriever()
     bm25.index(doc_ids, texts)
-    dense = DenseRetriever(args.embed_model)
+    dense = DenseRetriever(args.embed_model, device=args.device)
     dense.index(doc_ids, texts)
 
     runs: dict[str, tuple[Run, float, float]] = {}  # name -> (run, first_stage_ms, rerank_ms)
@@ -80,7 +81,7 @@ def main() -> None:
     runs["hybrid (RRF)"] = (hybrid_run, hybrid_ms, 0.0)
 
     # --- Rerank each first stage ---
-    reranker = Reranker(args.rerank_model)
+    reranker = Reranker(args.rerank_model, device=args.device)
     for name, (run, ms, _) in list(runs.items()):
         reranked, rr_ms = rerank_all(reranker, run, data.queries, data.docs, args.pool)
         runs[f"{name} + rerank"] = (reranked, ms, rr_ms)
