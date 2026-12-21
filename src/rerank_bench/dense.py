@@ -51,6 +51,6 @@ class DenseRetriever:
         if self.doc_vecs is None:
             raise RuntimeError("Call index() before search().")
         q = self.model.encode(self.query_prefix + query, normalize_embeddings=True)
-        scores = self.doc_vecs.astype(np.float64) @ q.astype(np.float64)
+        scores = np.einsum("ij,j->i", self.doc_vecs, q)
         top = np.argsort(-scores)[:k]
         return [(self.doc_ids[i], float(scores[i])) for i in top]

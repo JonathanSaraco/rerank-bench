@@ -74,6 +74,7 @@ def main() -> None:
 
     from rerank_bench.bm25 import BM25Retriever
     from rerank_bench.dense import DenseRetriever
+    from rerank_bench.nli import NliReranker
     from rerank_bench.rerank import Reranker
 
     p = argparse.ArgumentParser()
@@ -82,6 +83,8 @@ def main() -> None:
     p.add_argument("--device", default="cpu")
     p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
     p.add_argument("--rerank-model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
+    p.add_argument("--nli-model", default="cross-encoder/nli-deberta-v3-small")
+    p.add_argument("--skip-nli", action="store_true")
     p.add_argument("--out", default="results")
     args = p.parse_args()
 
@@ -107,6 +110,19 @@ def main() -> None:
     for name, (run, ms, _) in list(runs.items()):
         reranked, rr_ms = rerank_all(reranker, run, data.queries, data.docs, args.pool)
         runs[f"{name} + rerank"] = (reranked, ms, rr_ms)
+
+    if not args.skip_nli:
+        nli = NliReranker(args.nli_model, device=args.device)
+        for base in ("dense", "hybrid (RRF)"):
+            run, ms, _ = runs[base]
+            t0 = time.perf_counter()
+            out_run = {}
+            for qid, ranked in run.items():
+                side = qid.rsplit(":", 1)[1]  # "pro" or "con"
+                cands = [(d, data.docs[d]) for d, _ in ranked[: args.pool]]
+                out_run[qid] = nli.rerank(data.claims[qid], side, cands)
+            nli_ms = (time.perf_counter() - t0) * 1000 / len(data.queries)
+            runs[f"{base} + nli"] = (out_run, ms, nli_ms)
 
     rows, top10 = [], {}
     for name, (run, ms, rr_ms) in runs.items():
