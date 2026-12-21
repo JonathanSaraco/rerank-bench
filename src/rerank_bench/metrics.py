@@ -73,3 +73,21 @@ def evaluate(
         results[f"mrr@{k_mrr}"].append(mrr_at_k(ranked, qrels, k_mrr))
 
     return {name: mean(vals) if vals else 0.0 for name, vals in results.items()}
+
+def wrong_side_rate_at_k(ranked: list[str], wrong_side: set[str], k: int = 10) -> float:
+    """Fraction of the top k that argue the OPPOSITE stance to the query.
+
+    A stance-blind retriever should hover near 0.5 on a balanced pro/con corpus.
+    """
+    top = ranked[:k]
+    if not top:
+        return 0.0
+    return sum(1 for d in top if d in wrong_side) / len(top)
+
+
+def mean_wrong_side_rate(
+    run: dict[str, list[str]], wrong_side: dict[str, set[str]], k: int = 10
+) -> float:
+    """Average wrong_side_rate_at_k over all queries in `wrong_side`."""
+    vals = [wrong_side_rate_at_k(run.get(q, []), ws, k) for q, ws in wrong_side.items()]
+    return mean(vals) if vals else 0.0
