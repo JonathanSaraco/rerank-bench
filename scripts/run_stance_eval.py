@@ -19,6 +19,7 @@ import time
 from statistics import mean
 
 from rerank_bench.argsme import load_stance_dataset
+from rerank_bench.diagnostics import strip_claim_prefix
 from rerank_bench.fusion import rrf
 from rerank_bench.metrics import evaluate, mean_wrong_side_rate
 
@@ -119,7 +120,12 @@ def main() -> None:
             out_run = {}
             for qid, ranked in run.items():
                 side = qid.rsplit(":", 1)[1]  # "pro" or "con"
-                cands = [(d, data.docs[d]) for d, _ in ranked[: args.pool]]
+                # NLI sees the argument only: the indexed text starts with the claim itself,
+                # which hands the model the hypothesis (see scripts/stance_auroc.py).
+                cands = [
+                    (d, strip_claim_prefix(data.docs[d], data.claims[qid]))
+                    for d, _ in ranked[: args.pool]
+                ]
                 out_run[qid] = nli.rerank(data.claims[qid], side, cands)
             nli_ms = (time.perf_counter() - t0) * 1000 / len(data.queries)
             runs[f"{base} + nli"] = (out_run, ms, nli_ms)

@@ -1,10 +1,10 @@
-"""Stance-aware reranking with a Natural Language Inference (NLI) cross-encoder.
+"""Stance-aware scoring with a Natural Language Inference (NLI) cross-encoder.
 
 An NLI model reads (premise, hypothesis) and outputs probabilities for
 contradiction / entailment / neutral. Here the premise is the argument text
 and the hypothesis is the claim:
-  - query asks for arguments SUPPORTING the claim -> rank by P(entailment)
-  - query asks for arguments OPPOSING the claim   -> rank by P(contradiction)
+  - query asks for arguments SUPPORTING the claim -> rank by P(entailment) - P(contradiction)
+  - query asks for arguments OPPOSING the claim   -> rank by the reverse
 
 Caveat: NLI models are trained on short sentence pairs. "This argument supports
 the claim" is not exactly "this text entails the claim", and long arguments get
@@ -46,19 +46,31 @@ class NliReranker:
         config = getattr(model, "config", None) or model.model.config
         self.contra_idx, self.entail_idx = label_indices(config.id2label)
 
+    def probs(self, claim: str, texts: list[str]) -> np.ndarray:
+        """Class probabilities, shape (len(texts), 3). Premise = text, hypothesis = claim."""
+        pairs = [(text, claim) for text in texts]
+        p = np.asarray(self.model.predict(pairs, batch_size=16, show_progress_bar=False))
+        if not np.allclose(p.sum(axis=1), 1.0, atol=1e-3):  # got raw logits
+            p = _softmax(p)
+        return p
+
+    def score_stance(self, claim: str, texts: list[str]) -> np.ndarray:
+        """P(entailment) - P(contradiction): higher means the text leans toward supporting the claim."""
+        if not texts:
+            return np.array([])
+        p = self.probs(claim, texts)
+        return p[:, self.entail_idx] - p[:, self.contra_idx]
+
     def rerank(
         self, claim: str, side: str, candidates: list[tuple[str, str]]
     ) -> list[tuple[str, float]]:
-        """side: "pro" ranks by entailment, "con" by contradiction. candidates: (doc_id, text)."""
+        """side: "pro" ranks by entail - contra, "con" by the reverse. candidates: (doc_id, text)."""
         if not candidates:
             return []
         if side.lower() not in ("pro", "con"):
             raise ValueError("side must be 'pro' or 'con'")
-        pairs = [(text, claim) for _, text in candidates]  # (premise, hypothesis)
-        probs = np.asarray(self.model.predict(pairs, batch_size=16, show_progress_bar=False))
-        if not np.allclose(probs.sum(axis=1), 1.0, atol=1e-3):  # got raw logits
-            probs = _softmax(probs)
-        idx = self.entail_idx if side.lower() == "pro" else self.contra_idx
-        scores = probs[:, idx]
+        p = self.probs(claim, [text for _, text in candidates])
+        stance = p[:, self.entail_idx] - p[:, self.contra_idx]  # what stance_auroc.py validated
+        scores = stance if side.lower() == "pro" else -stance
         order = np.argsort(-scores)
         return [(candidates[i][0], float(scores[i])) for i in order]

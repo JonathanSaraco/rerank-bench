@@ -47,3 +47,10 @@ def test_bad_side_and_empty():
     assert r.rerank("claim", "pro", []) == []
     with pytest.raises(ValueError):
         r.rerank("claim", "maybe", CANDS)
+
+
+def test_score_stance_is_entail_minus_contra():
+    r = NliReranker(model=StubModel())
+    scores = r.score_stance("claim", ["yes", "no", "meh"])
+    assert scores == pytest.approx([0.85, -0.85, 0.0])
+    assert len(r.score_stance("claim", [])) == 0
