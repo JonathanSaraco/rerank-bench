@@ -1,0 +1,141 @@
+"""Run BM25 / dense / hybrid, each with and without reranking, on the stance test set.
+
+Usage:
+    uv run python scripts/run_stance_eval.py                  # uses data/stance_dataset.json
+    uv run python scripts/run_stance_eval.py --pool 20
+    uv run python scripts/run_stance_eval.py --device cpu     # default; mps ran out of memory earlier
+
+Columns (all @10):
+    ndcg / mrr / recall      standard ranking quality vs. the stance labels
+    wrong_side               share of the top 10 arguing the OPPOSITE side (lower = better)
+    on_claim                 share of the top 10 about the right claim at all (either side)
+    right_side_share         of the on-claim results, the share on the correct side
+                             (0.5 = stance-blind, 1.0 = perfect)
+"""
+from __future__ import annotations
+
+import argparse
+import time
+from statistics import mean
+
+from rerank_bench.argsme import load_stance_dataset
+from rerank_bench.fusion import rrf
+from rerank_bench.metrics import evaluate, mean_wrong_side_rate
+
+
+def stance_breakdown(
+    run_ids: dict[str, list[str]],
+    qrels: dict[str, dict[str, int]],
+    wrong_side: dict[str, set[str]],
+    k: int = 10,
+) -> dict[str, float]:
+    """on_claim: share of the top k on the query's claim. right_side_share: among those, share on the right side.
+
+    Why both: a low wrong_side rate can just mean the system returned off-topic docs.
+    """
+    on_claim, right_share = [], []
+    for qid, rel in qrels.items():
+        top = run_ids.get(qid, [])[:k]
+        right = sum(1 for d in top if rel.get(d, 0) > 0)
+        wrong = sum(1 for d in top if d in wrong_side[qid])
+        on_claim.append((right + wrong) / k)
+        if right + wrong > 0:
+            right_share.append(right / (right + wrong))
+    return {
+        "on_claim": mean(on_claim) if on_claim else 0.0,
+        "right_side_share": mean(right_share) if right_share else 0.0,
+    }
+
+
+def search_all(search_fn, queries, k):
+    t0 = time.perf_counter()
+    run = {qid: search_fn(q, k) for qid, q in queries.items()}
+    return run, (time.perf_counter() - t0) * 1000 / len(queries)
+
+
+def rerank_all(reranker, first_stage, queries, docs, pool):
+    t0 = time.perf_counter()
+    run = {}
+    for qid, ranked in first_stage.items():
+        candidates = [(d, docs[d]) for d, _ in ranked[:pool]]
+        run[qid] = reranker.rerank(queries[qid], candidates)
+    return run, (time.perf_counter() - t0) * 1000 / len(queries)
+
+
+def ids_only(run):
+    return {qid: [d for d, _ in ranked] for qid, ranked in run.items()}
+
+
+def main() -> None:
+    import json
+    from pathlib import Path
+
+    import pandas as pd
+
+    from rerank_bench.bm25 import BM25Retriever
+    from rerank_bench.dense import DenseRetriever
+    from rerank_bench.rerank import Reranker
+
+    p = argparse.ArgumentParser()
+    p.add_argument("--data", default="data/stance_dataset.json")
+    p.add_argument("--pool", type=int, default=50)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--embed-model", default="BAAI/bge-small-en-v1.5")
+    p.add_argument("--rerank-model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
+    p.add_argument("--out", default="results")
+    args = p.parse_args()
+
+    data = load_stance_dataset(args.data)
+    print(f"{len(data.docs)} docs, {len(data.queries)} queries, pool={args.pool}")
+    doc_ids, texts = list(data.docs), list(data.docs.values())
+    depth = max(args.pool, 100)
+
+    bm25 = BM25Retriever()
+    bm25.index(doc_ids, texts)
+    dense = DenseRetriever(args.embed_model, device=args.device)
+    dense.index(doc_ids, texts)
+
+    runs = {}
+    bm25_run, bm25_ms = search_all(bm25.search, data.queries, depth)
+    dense_run, dense_ms = search_all(dense.search, data.queries, depth)
+    hybrid_run = {q: rrf([bm25_run[q], dense_run[q]], top_n=depth) for q in data.queries}
+    runs["bm25"] = (bm25_run, bm25_ms, 0.0)
+    runs["dense"] = (dense_run, dense_ms, 0.0)
+    runs["hybrid (RRF)"] = (hybrid_run, bm25_ms + dense_ms, 0.0)
+
+    reranker = Reranker(args.rerank_model, device=args.device)
+    for name, (run, ms, _) in list(runs.items()):
+        reranked, rr_ms = rerank_all(reranker, run, data.queries, data.docs, args.pool)
+        runs[f"{name} + rerank"] = (reranked, ms, rr_ms)
+
+    rows, top10 = [], {}
+    for name, (run, ms, rr_ms) in runs.items():
+        run_ids = ids_only(run)
+        top10[name] = {q: ids[:10] for q, ids in run_ids.items()}
+        std = evaluate(run_ids, data.qrels, ks_recall=(10,))
+        row = {
+            "config": name,
+            "ndcg@10": std["ndcg@10"],
+            "mrr@10": std["mrr@10"],
+            "recall@10": std["recall@10"],
+            "wrong_side@10": mean_wrong_side_rate(run_ids, data.wrong_side, k=10),
+            **{f"{k}@10": v for k, v in stance_breakdown(
+                run_ids, data.qrels, data.wrong_side, k=10).items()},
+            "first_stage_ms": round(ms, 1),
+            "rerank_ms": round(rr_ms, 1),
+        }
+        rows.append(row)
+
+    df = pd.DataFrame(rows).round(4)
+    print()
+    print(df.to_string(index=False))
+
+    out = Path(args.out)
+    out.mkdir(exist_ok=True)
+    df.to_csv(out / "stance_results.csv", index=False)
+    (out / "stance_top10.json").write_text(json.dumps(top10, indent=1))
+    print(f"\nSaved {out / 'stance_results.csv'} and {out / 'stance_top10.json'}")
+
+
+if __name__ == "__main__":
+    main()
