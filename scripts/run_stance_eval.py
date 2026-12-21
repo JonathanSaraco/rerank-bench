@@ -48,6 +48,26 @@ def stance_breakdown(
     }
 
 
+def per_claim_right_side_share(
+    run_ids: dict[str, list[str]],
+    queries: dict[str, str],
+    qrels: dict[str, dict[str, int]],
+    wrong_side: dict[str, set[str]],
+    k: int = 10,
+) -> dict[str, float]:
+    """right_side_share@k for each claim (its pro and con queries pooled)."""
+    out = {}
+    for cid in sorted({q.rsplit(":", 1)[0] for q in queries}):
+        qs = [q for q in queries if q.rsplit(":", 1)[0] == cid]
+        out[cid] = stance_breakdown(
+            {q: run_ids.get(q, []) for q in qs},
+            {q: qrels[q] for q in qs},
+            {q: wrong_side[q] for q in qs},
+            k=k,
+        )["right_side_share"]
+    return out
+
+
 def search_all(search_fn, queries, k):
     t0 = time.perf_counter()
     run = {qid: search_fn(q, k) for qid, q in queries.items()}
@@ -157,6 +177,16 @@ def main() -> None:
     df.to_csv(out / "stance_results.csv", index=False)
     (out / "stance_top10.json").write_text(json.dumps(top10, indent=1))
     print(f"\nSaved {out / 'stance_results.csv'} and {out / 'stance_top10.json'}")
+
+    per_claim = pd.DataFrame({
+        name: per_claim_right_side_share(
+            ids_only(run), data.queries, data.qrels, data.wrong_side, k=10)
+        for name, (run, _, _) in runs.items()
+    }).round(3)
+    print("\nright_side_share@10 by claim (0.5 = cannot tell the sides apart):")
+    print(per_claim.to_string())
+    per_claim.to_csv(out / "stance_per_claim.csv")
+    print(f"Saved {out / 'stance_per_claim.csv'}")
 
 
 if __name__ == "__main__":
