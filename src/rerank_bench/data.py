@@ -40,7 +40,7 @@ def load_beir(
         queries = {qid: queries[qid] for qid in keep}
         qrels = {qid: qrels[qid] for qid in keep}
 
-    docs = {d.doc_id: f"{d.title} {d.text}".strip() for d in ds.docs_iter()}
+    docs = {d.doc_id: f"{getattr(d, 'title', '')} {d.text}".strip() for d in ds.docs_iter()}
 
     if max_docs is not None:
         must_keep = {d for r in qrels.values() for d, rel in r.items() if rel > 0}
