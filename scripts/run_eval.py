@@ -4,6 +4,8 @@ Usage:
     uv run python scripts/run_eval.py --max-queries 50 --max-docs 500   # quick debug
     uv run python scripts/run_eval.py                                   # full SciFact
     uv run python scripts/run_eval.py --pool 20                         # smaller rerank pool
+    uv run python scripts/run_eval.py --cohere                          # add Cohere Rerank rows
+    uv run python scripts/run_eval.py --cohere --cohere-bases bm25,dense,hybrid
 """
 from __future__ import annotations
 
@@ -21,6 +23,19 @@ from rerank_bench.metrics import evaluate
 from rerank_bench.rerank import Reranker
 
 Run = dict[str, list[tuple[str, float]]]  # query_id -> [(doc_id, score)], best first
+
+BASE_NAMES = {"bm25": "bm25", "dense": "dense", "hybrid": "hybrid (RRF)"}
+
+
+def parse_bases(spec: str) -> list[str]:
+    """'bm25,dense' -> ['bm25', 'dense'] (names as they appear in the results table)."""
+    names = []
+    for part in spec.split(","):
+        part = part.strip().lower()
+        if part not in BASE_NAMES:
+            raise ValueError(f"Unknown base '{part}'. Choose from {sorted(BASE_NAMES)}.")
+        names.append(BASE_NAMES[part])
+    return names
 
 
 def search_all(search_fn, queries: dict[str, str], k: int) -> tuple[Run, float]:
@@ -56,7 +71,17 @@ def main() -> None:
     p.add_argument("--rerank-model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
     p.add_argument("--out", default="results")
     p.add_argument("--device", default="cpu", help="cpu, mps, or cuda")
+    p.add_argument("--cohere", action="store_true",
+                   help="also run Cohere Rerank (needs COHERE_API_KEY; real calls are cached)")
+    p.add_argument("--cohere-model", default="rerank-v3.5")
+    p.add_argument("--cohere-bases", default="dense",
+                   help="first stages to rerank with Cohere: comma list of bm25,dense,hybrid "
+                        "(one API call per query per base)")
+    p.add_argument("--cohere-interval", type=float, default=6.5,
+                   help="seconds between real API calls (trial keys are rate limited)")
     args = p.parse_args()
+
+    cohere_bases = parse_bases(args.cohere_bases) if args.cohere else []
 
     data = load_beir(args.dataset, args.max_queries, args.max_docs)
     print(f"{len(data.docs)} docs, {len(data.queries)} queries, pool={args.pool}")
@@ -86,6 +111,23 @@ def main() -> None:
         reranked, rr_ms = rerank_all(reranker, run, data.queries, data.docs, args.pool)
         runs[f"{name} + rerank"] = (reranked, ms, rr_ms)
 
+    # --- Optional: Cohere Rerank on selected first stages ---
+    if args.cohere:
+        from rerank_bench.cohere_rerank import CohereReranker
+
+        co = CohereReranker(args.cohere_model, min_interval=args.cohere_interval)
+        for name in cohere_bases:
+            run, ms, _ = runs[name]
+            api_before = co.api_seconds
+            cohere_run: Run = {}
+            for qid, ranked in run.items():
+                cands = [(d, data.docs[d]) for d, _ in ranked[: args.pool]]
+                cohere_run[qid] = co.rerank(data.queries[qid], cands)
+            # network + server time per query; NOT comparable to local CPU inference time
+            api_ms = (co.api_seconds - api_before) * 1000 / len(data.queries)
+            runs[f"{name} + cohere"] = (cohere_run, ms, api_ms)
+        print(f"Cohere: {co.n_api_calls} real calls, {co.n_cache_hits} cache hits")
+
     # --- Evaluate ---
     rows = []
     for name, (run, ms, rr_ms) in runs.items():
@@ -99,13 +141,15 @@ def main() -> None:
     print(df.to_string(index=False))
 
     out = Path(args.out)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     df.to_csv(out / "results.csv", index=False)
     print(f"\nSaved {out / 'results.csv'}")
     print(
         f"Note: reranked recall@100 is capped by pool={args.pool}; "
         "compare nDCG@10 and MRR@10 across rows."
     )
+    if args.cohere:
+        print("Note: Cohere rerank_ms is network + server time, not local CPU time.")
 
 
 if __name__ == "__main__":
