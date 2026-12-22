@@ -106,6 +106,11 @@ def main() -> None:
     p.add_argument("--rerank-model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
     p.add_argument("--nli-model", default="cross-encoder/nli-deberta-v3-small")
     p.add_argument("--skip-nli", action="store_true")
+    p.add_argument("--cohere", action="store_true",
+                   help="also run Cohere Rerank (needs COHERE_API_KEY; real calls are cached)")
+    p.add_argument("--cohere-model", default="rerank-v3.5")
+    p.add_argument("--cohere-interval", type=float, default=6.5,
+                   help="seconds between real API calls (trial keys are rate limited)")
     p.add_argument("--out", default="results")
     args = p.parse_args()
 
@@ -149,6 +154,22 @@ def main() -> None:
                 out_run[qid] = nli.rerank(data.claims[qid], side, cands)
             nli_ms = (time.perf_counter() - t0) * 1000 / len(data.queries)
             runs[f"{base} + nli"] = (out_run, ms, nli_ms)
+
+    if args.cohere:
+        from rerank_bench.cohere_rerank import CohereReranker
+
+        co = CohereReranker(args.cohere_model, min_interval=args.cohere_interval)
+        for base in ("dense", "hybrid (RRF)"):
+            run, ms, _ = runs[base]
+            api_before = co.api_seconds
+            out_run = {}
+            for qid, ranked in run.items():
+                cands = [(d, data.docs[d]) for d, _ in ranked[: args.pool]]
+                out_run[qid] = co.rerank(data.queries[qid], cands)
+            # network + server latency per query; NOT comparable to local CPU inference time
+            api_ms = (co.api_seconds - api_before) * 1000 / len(data.queries)
+            runs[f"{base} + cohere"] = (out_run, ms, api_ms)
+        print(f"Cohere: {co.n_api_calls} real calls, {co.n_cache_hits} cache hits")
 
     rows, top10 = [], {}
     for name, (run, ms, rr_ms) in runs.items():
