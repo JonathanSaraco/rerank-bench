@@ -61,3 +61,17 @@ def paired_bootstrap(
         float(diff.mean()), float(lo), float(hi),
         int((diff > 0).sum()), int((diff < 0).sum()), int((diff == 0).sum()),
     )
+
+
+def sign_flip_p(values) -> float:
+    """Exact two-sided sign-flip test that the mean of `values` is zero.
+
+    One value per claim. If a system cannot tell the sides apart, each value is as likely to be
+    positive as negative, so compare the observed mean with every possible assignment of signs.
+    With n claims the smallest possible p is 2 / 2**n, so few claims means limited evidence.
+    """
+    v = np.asarray(values, dtype=float)
+    if not 0 < len(v) <= 20:
+        raise ValueError("Need between 1 and 20 values (the test enumerates 2**n sign patterns).")
+    signs = 1 - 2 * ((np.arange(2 ** len(v))[:, None] >> np.arange(len(v))) & 1)
+    return float((np.abs((signs * v).mean(axis=1)) >= abs(v.mean()) - 1e-12).mean())

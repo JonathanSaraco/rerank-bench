@@ -4,6 +4,7 @@ from rerank_bench.diagnostics import (
     auroc,
     bootstrap_auroc_ci,
     paired_bootstrap,
+    sign_flip_p,
     strip_claim_prefix,
 )
 
@@ -58,3 +59,11 @@ def test_paired_bootstrap_rejects_bad_input():
         paired_bootstrap([], [])
     with pytest.raises(ValueError):
         paired_bootstrap([0.1, float("nan")], [0.1, 0.2])
+
+
+def test_sign_flip_p():
+    assert sign_flip_p([0.1, 0.2, 0.3]) == pytest.approx(2 / 8)  # only +++ and --- are as extreme
+    assert sign_flip_p([0.1, -0.1]) == 1.0
+    assert sign_flip_p([0.0, 0.0]) == 1.0
+    with pytest.raises(ValueError):
+        sign_flip_p([])

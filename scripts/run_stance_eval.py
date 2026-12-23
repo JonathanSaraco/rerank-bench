@@ -10,7 +10,12 @@ Columns (all @10):
     wrong_side               share of the top 10 arguing the OPPOSITE side (lower = better)
     on_claim                 share of the top 10 about the right claim at all (either side)
     right_side_share         of the on-claim results, the share on the correct side
-                             (0.5 = stance-blind, 1.0 = perfect)
+                             (0.5 = stance-blind, 1.0 = perfect). Queries with no on-claim
+                             results are skipped, which unbalances the pro/con pairs, so
+                             don't rely on it when on_claim is low.
+    side_margin              (right side - wrong side) / 10, averaged over every query.
+                             Exactly 0 for any system that ranks the same way for both sides,
+                             even when one side has far more documents.
 """
 from __future__ import annotations
 
@@ -19,7 +24,7 @@ import time
 from statistics import mean
 
 from rerank_bench.argsme import load_stance_dataset
-from rerank_bench.diagnostics import strip_claim_prefix
+from rerank_bench.diagnostics import sign_flip_p, strip_claim_prefix
 from rerank_bench.fusion import rrf
 from rerank_bench.metrics import evaluate, mean_wrong_side_rate
 
@@ -34,28 +39,31 @@ def stance_breakdown(
 
     Why both: a low wrong_side rate can just mean the system returned off-topic docs.
     """
-    on_claim, right_share = [], []
+    on_claim, right_share, margin = [], [], []
     for qid, rel in qrels.items():
         top = run_ids.get(qid, [])[:k]
         right = sum(1 for d in top if rel.get(d, 0) > 0)
         wrong = sum(1 for d in top if d in wrong_side[qid])
         on_claim.append((right + wrong) / k)
+        margin.append((right - wrong) / k)
         if right + wrong > 0:
             right_share.append(right / (right + wrong))
     return {
         "on_claim": mean(on_claim) if on_claim else 0.0,
         "right_side_share": mean(right_share) if right_share else 0.0,
+        "side_margin": mean(margin) if margin else 0.0,
     }
 
 
-def per_claim_right_side_share(
+def per_claim_breakdown(
     run_ids: dict[str, list[str]],
     queries: dict[str, str],
     qrels: dict[str, dict[str, int]],
     wrong_side: dict[str, set[str]],
+    metric: str = "right_side_share",
     k: int = 10,
 ) -> dict[str, float]:
-    """right_side_share@k for each claim (its pro and con queries pooled)."""
+    """One stance_breakdown metric for each claim (its pro and con queries pooled)."""
     out = {}
     for cid in sorted({q.rsplit(":", 1)[0] for q in queries}):
         qs = [q for q in queries if q.rsplit(":", 1)[0] == cid]
@@ -64,7 +72,7 @@ def per_claim_right_side_share(
             {q: qrels[q] for q in qs},
             {q: wrong_side[q] for q in qs},
             k=k,
-        )["right_side_share"]
+        )[metric]
     return out
 
 
@@ -194,20 +202,30 @@ def main() -> None:
     print(df.to_string(index=False))
 
     out = Path(args.out)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     df.to_csv(out / "stance_results.csv", index=False)
     (out / "stance_top10.json").write_text(json.dumps(top10, indent=1))
     print(f"\nSaved {out / 'stance_results.csv'} and {out / 'stance_top10.json'}")
 
-    per_claim = pd.DataFrame({
-        name: per_claim_right_side_share(
-            ids_only(run), data.queries, data.qrels, data.wrong_side, k=10)
-        for name, (run, _, _) in runs.items()
-    }).round(3)
-    print("\nright_side_share@10 by claim (0.5 = cannot tell the sides apart):")
-    print(per_claim.to_string())
-    per_claim.to_csv(out / "stance_per_claim.csv")
-    print(f"Saved {out / 'stance_per_claim.csv'}")
+    for metric, fname, note in (
+        ("right_side_share", "stance_per_claim.csv", "0.5 = cannot tell the sides apart"),
+        ("side_margin", "stance_margin_per_claim.csv", "0 = cannot tell the sides apart"),
+    ):
+        per_claim = pd.DataFrame({
+            name: per_claim_breakdown(
+                ids_only(run), data.queries, data.qrels, data.wrong_side, metric=metric)
+            for name, (run, _, _) in runs.items()
+        }).round(3)
+        print(f"\n{metric}@10 by claim ({note}):")
+        print(per_claim.to_string())
+        per_claim.to_csv(out / fname)
+        print(f"Saved {out / fname}")
+        if metric == "side_margin":
+            print("\nIs the average side_margin different from 0? (exact sign-flip test over claims)")
+            for name in per_claim:
+                v = per_claim[name]
+                print(f"  {name:24s} {v.mean():+.3f}  above 0 on {(v > 0).sum()}/{len(v)} claims  "
+                      f"p={sign_flip_p(v):.3f}")
 
 
 if __name__ == "__main__":

@@ -4,8 +4,8 @@
 
 Many search and RAG systems work in two stages: a fast *retriever* finds candidates, then a slower
 *reranker* reads each candidate alongside the query and reorders them. This project measures that
-second stage on scientific claims (SciFact), financial questions (FiQA), and a stance-retrieval
-test set I built from debate arguments (args.me).
+second stage on scientific claims (SciFact) and financial questions (FiQA), then on two
+stance-retrieval test sets I built from debate arguments (args.me) and legal contracts (ContractNLI).
 
 ## Findings
 
@@ -17,8 +17,10 @@ test set I built from debate arguments (args.me).
    BM25, dense, hybrid, and MiniLM-reranked search all picked the correct side about half the time,
    which is chance.
 3. **A model that is told the claim and the side does better.** Reranking with a natural language
-   inference (NLI) model put 71-74% of on-claim results on the correct side, at the cost of more
-   off-topic results.
+   inference (NLI) model put 71-74% of on-claim debate results on the correct side, at the cost of
+   more off-topic results.
+4. **The stance result carries over to contracts.** On clauses from 123 held-out NDAs, every other
+   system was again blind to whether a clause supports or contradicts a statement, and NLI was not.
 
 ## Does reranking help?
 
@@ -74,6 +76,39 @@ itself. On the first four claims, removing that prefix raised the model's abilit
 two sides from an AUROC of 0.462 to 0.624 (0.5 is chance). I found this fix after seeing the failed
 result, on claims that are also in the final test set.
 
+## Does it hold for legal contracts?
+
+In contract review, a clause that permits something and a clause that forbids it use nearly the same
+words. I turned [ContractNLI](https://stanfordnlp.github.io/contract-nli/) into the same kind of
+test: pool the clauses of many NDAs, then ask for those that support, or contradict, a statement such
+as "Receiving Party may create a copy of some Confidential Information in some circumstances."
+
+All decisions were made on the 61-contract dev split. The table is the 123-contract test split
+(7,167 clauses, 7 statements, 14 queries), scored with that setup unchanged.
+
+- **Side margin**: (right-side results - wrong-side results) / 10 in the top 10. A system that
+  ignores the requested side scores 0.
+- **On statement**: the share of the top 10 that is labelled evidence for or against the statement.
+
+| System | Side margin | On statement | nDCG@10 |
+|---|---|---|---|
+| BM25 | 0.000 | 0.500 | 0.243 |
+| Dense | -0.007 | 0.350 | 0.180 |
+| Hybrid | +0.007 | 0.464 | 0.260 |
+| BM25 + MiniLM | +0.014 | 0.543 | 0.304 |
+| Dense + MiniLM | -0.007 | 0.521 | 0.280 |
+| Hybrid + MiniLM | 0.000 | 0.571 | 0.309 |
+| Dense + NLI | **+0.214** | 0.329 | 0.292 |
+| Hybrid + NLI | **+0.243** | 0.457 | 0.376 |
+
+- **Both NLI rows are above zero on 6 of 7 statements** (exact sign-flip test, p = 0.03). No other
+  system differs detectably from zero.
+- **The gain is modest.** Given only labelled clauses, the NLI model separates supporting from
+  contradicting ones with an average AUROC of 0.72 (0.5 is chance). It was never trained on contracts.
+- **Dense retrieval was the weakest retriever here**, after being the strongest on SciFact and FiQA.
+- **Why a different measure from the debate table?** On dev, dense retrieval scored a misleading 0.64
+  on "right side", because that measure skips queries with no on-topic results. Its side margin was 0.03.
+
 ## Where it fails
 
 **Reranking can undo a perfect result.** On FiQA, dense retrieval put the only relevant answer first
@@ -86,6 +121,10 @@ on 79.
 *opposing* "Xbox 360 is better than PS3", its top results included posts about Roblox and
 Super Smash Bros.
 
+**In contracts, NLI confuses neighbouring ideas.** Asked for clauses letting a party *keep
+information* after its return or destruction, it ranked clauses saying that *obligations* continue
+after return or destruction.
+
 **Some "off-topic" results are really labelling gaps.** For the same query it also returned an
 argument filed under "PS3 is better than XBox 360". The answer key only accepts the exact claim
 wording, so that counted as a miss.
@@ -97,7 +136,10 @@ wording, so that counted as a miss.
 - Several comparisons are reported without a multiple-testing correction.
 - The stance set is small. Its 18 queries come from nine claims, and each supporting/opposing pair
   mirrors the other, so they are not 18 independent tests.
-- Stance labels come from the source debates. I spot-checked four of the nine claims.
+- The contract test has only 7 statements, because the other 10 of ContractNLI's 17 have fewer than
+  five clauses on one side. Dev and test use different contracts but mostly the same statements.
+- Contract clauses are judged alone, though some only make sense next to their neighbours.
+- Debate stance labels come from the source debates. I spot-checked four of the nine claims.
 - Latency was measured on a MacBook Air CPU, and excludes indexing. A GPU would change the trade-off.
 
 ## How it works
@@ -137,10 +179,25 @@ uv run python scripts/plot_latency.py \
 # Stance retrieval (the test set is included in data/)
 uv run python scripts/run_stance_eval.py
 uv run python scripts/stance_auroc.py
+
+# Contract clauses (downloads 62 MB; see the dataset page for its terms)
+curl -L https://stanfordnlp.github.io/contract-nli/resources/contract-nli.zip \
+    --create-dirs -o cache/contract-nli.zip
+uv run python scripts/build_contractnli_data.py --split test
+uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --out results/contractnli_test
+uv run python scripts/stance_auroc.py --data cache/contractnli_test.json --out results/contractnli_test
 ```
 
 ## Next steps
 
 - Benchmark Cohere Rerank on the same candidates
 - Vary the number of candidates reranked (20, 50, 100)
-- Add more claims, and a legal stance dataset such as ContractNLI
+- Combine relevance and NLI scores, so results are both on topic and on the right side
+- Add more debate claims
+
+## Data credit
+
+ContractNLI is by Yuta Koreeda and Christopher D. Manning
+([Findings of EMNLP 2021](https://aclanthology.org/2021.findings-emnlp.164/)), released under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The build script regroups its clauses and
+labels into retrieval queries, and drops clauses under four words.
