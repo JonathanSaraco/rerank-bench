@@ -33,7 +33,9 @@ def main() -> None:
     runs = [r.split("=", 1) for r in args.run]
 
     plt.rcParams.update({"font.family": "sans-serif", "font.size": 10, "text.color": INK})
-    fig, axes = plt.subplots(1, len(runs), figsize=(4.8 * len(runs), 4.4), squeeze=False)
+    # Shared y-axis, so the same vertical distance means the same nDCG change in every panel.
+    fig, axes = plt.subplots(
+        1, len(runs), figsize=(4.8 * len(runs), 4.4), squeeze=False, sharey=True)
     for ax, (title, folder) in zip(axes[0], runs):
         df = pd.read_csv(Path(folder) / "results.csv").set_index("config")
         df["ms"] = df["first_stage_ms"] + df["rerank_ms"]
