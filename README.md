@@ -15,7 +15,7 @@ stance-retrieval test sets I built from debate arguments (args.me, IBM) and cont
    about one second per query on a laptop CPU.
 2. **Topical relevance is not stance.** Asked for arguments *supporting* or *opposing* a claim,
    BM25, dense, hybrid, and MiniLM-reranked search all picked the correct side about half the time,
-   which is chance.
+   which is chance. Others have shown this before; see [Related work](#related-work).
 3. **A model that is told the claim and the side does far better on debates.** Across 64 debate
    claims, reranking with a natural language inference (NLI) model put 92% of on-claim results on
    the correct side, even after removing arguments that simply restate the claim. Systems without
@@ -210,6 +210,32 @@ wording, so that counted as a miss.
 - The MAUD labels are from experts, but no lawyer has reviewed the statements I wrote for them.
 - The "reasons only" filter is a word list, so some arguments that give away their side remain.
 - Latency was measured on a MacBook Air CPU, and excludes indexing. A GPU would change the trade-off.
+
+## Related work
+
+That search ignores stance, and that NLI can help, were both known before this project.
+
+- **Stance in retrieval.** [Zhao et al. (2024)](https://arxiv.org/abs/2405.02714) showed that retrievers
+  have limited ability to tell supporting documents from opposing ones.
+  [Sparacino et al. (2026)](https://arxiv.org/abs/2608.28283), the closest work to this, found that
+  embedding models follow topic and ignore the requested stance, and that an off-the-shelf reranker
+  barely helped. They improve this by fine-tuning the embedding model; I use an off-the-shelf NLI
+  reranker instead.
+- **Stance and NLI in ranking.** [Jo et al. (2021)](https://aclanthology.org/2021.findings-emnlp.264/)
+  used NLI to retrieve counterevidence. [Reimer et al. (2023)](https://aclanthology.org/2023.argmining-1.5/)
+  reranked by stance, and found that significant gains mostly need a very accurate stance detector. A
+  [course project](https://github.com/grsx394/argument-retrieval-stance) reranks args.me with NLI to
+  balance the two sides, where I ask for one side.
+- **Negation and contradiction.** [NevIR](https://arxiv.org/abs/2305.07614) showed that most retrieval
+  models handle negation no better than chance, with cross-encoders doing best.
+  [SparseCL](https://arxiv.org/abs/2406.10746) trains embeddings to find contradicting documents.
+- **Contracts.** [ACORD](https://arxiv.org/abs/2501.06582) tests contract clause retrieval by relevance,
+  not by side. [CLASH](https://arxiv.org/abs/2611.36774) finds clauses that contradict each other, and
+  also reports weak results from NLI.
+
+What I did not find is a test of retrieving contract clauses for or against a given statement, or a
+comparison of NLI reranking on debates and contracts. This was a short search, not a full review, so
+earlier work may exist.
 
 ## How it works
 
