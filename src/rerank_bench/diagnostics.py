@@ -1,4 +1,4 @@
-"""Helpers for the direct stance-classification diagnostic (no retrieval involved)."""
+"""Statistical helpers: AUROC for the stance diagnostic, paired bootstrap for comparing configs."""
 from __future__ import annotations
 
 import numpy as np
@@ -36,3 +36,28 @@ def strip_claim_prefix(doc_text: str, claim: str) -> str:
     """Remove the leading "<claim>. " that build_stance_dataset adds when include_conclusion=True."""
     prefix = f"{claim}. "
     return doc_text[len(prefix):] if doc_text.startswith(prefix) else doc_text
+
+
+def paired_bootstrap(
+    a, b, n_boot: int = 10000, alpha: float = 0.05, seed: int = 0
+) -> tuple[float, float, float, int, int, int]:
+    """Bootstrap the mean of (b - a), where a[i] and b[i] are scores for the same query.
+
+    Resampling queries (not a and b separately) keeps the pairing, so differences in query
+    difficulty cancel out. Returns (mean_diff, ci_low, ci_high, n_better, n_worse, n_tied),
+    with better/worse from b's point of view.
+    """
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    if a.ndim != 1 or a.shape != b.shape or len(a) == 0:
+        raise ValueError("Need two non-empty 1-D score lists of the same length.")
+    diff = b - a
+    if not np.isfinite(diff).all():
+        raise ValueError("Scores contain missing values: do both configs cover the same queries?")
+    rng = np.random.default_rng(seed)
+    means = np.array([rng.choice(diff, len(diff)).mean() for _ in range(n_boot)])
+    lo, hi = np.percentile(means, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+    return (
+        float(diff.mean()), float(lo), float(hi),
+        int((diff > 0).sum()), int((diff < 0).sum()), int((diff == 0).sum()),
+    )

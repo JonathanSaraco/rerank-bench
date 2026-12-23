@@ -66,3 +66,10 @@ def test_wrong_side_rate():
     assert wrong_side_rate_at_k(ranked, wrong, k=4) == 0.5
     assert wrong_side_rate_at_k(ranked, wrong, k=1) == 1.0
     assert mean_wrong_side_rate({"q": ranked}, {"q": wrong}, k=2) == 0.5
+
+
+def test_skipped_claim_warns_but_keeps_the_rest():
+    claims = [*CLAIMS, {"id": "typo", "conclusion": "Abolish teh death penalty"}]
+    with pytest.warns(UserWarning, match="typo"):
+        ds = build_stance_dataset(_records(), claims, n_distractors=5)
+    assert set(ds.queries) == {"dp:pro", "dp:con"}

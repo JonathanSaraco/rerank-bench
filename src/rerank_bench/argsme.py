@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import random
+import warnings
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -136,6 +137,13 @@ def build_stance_dataset(
         raise ValueError(
             f"No claim had at least {min_per_side} PRO and CON arguments "
             f"(id, n_pro, n_con): {skipped}. Check the exact conclusion strings."
+        )
+
+    if skipped:
+        warnings.warn(
+            f"Skipped claims with fewer than {min_per_side} PRO or CON arguments "
+            f"(id, n_pro, n_con): {skipped}. Check the exact conclusion strings.",
+            stacklevel=2,
         )
 
     docs: dict[str, str] = {}
