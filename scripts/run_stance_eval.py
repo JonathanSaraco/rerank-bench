@@ -231,7 +231,7 @@ def main() -> None:
         per_claim.to_csv(out / fname)
         print(f"Saved {out / fname}")
         if metric == "side_margin":
-            print("\nIs the average side_margin different from 0? (exact sign-flip test over claims)")
+            print("\nIs the average side_margin different from 0? (sign-flip test over claims)")
             for name in per_claim:
                 v = per_claim[name]
                 print(f"  {name:24s} {v.mean():+.3f}  above 0 on {(v > 0).sum()}/{len(v)} claims  "

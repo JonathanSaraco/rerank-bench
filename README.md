@@ -4,8 +4,8 @@
 
 Many search and RAG systems work in two stages: a fast *retriever* finds candidates, then a slower
 *reranker* reads each candidate alongside the query and reorders them. This project measures that
-second stage on scientific claims (SciFact) and financial questions (FiQA), then on two
-stance-retrieval test sets I built from debate arguments (args.me) and legal contracts (ContractNLI).
+second stage on scientific claims (SciFact) and financial questions (FiQA), then on four
+stance-retrieval test sets I built from debate arguments (args.me, IBM) and contracts (ContractNLI, MAUD).
 
 ## Findings
 
@@ -16,11 +16,12 @@ stance-retrieval test sets I built from debate arguments (args.me) and legal con
 2. **Topical relevance is not stance.** Asked for arguments *supporting* or *opposing* a claim,
    BM25, dense, hybrid, and MiniLM-reranked search all picked the correct side about half the time,
    which is chance.
-3. **A model that is told the claim and the side does better.** Reranking with a natural language
-   inference (NLI) model put 71-74% of on-claim debate results on the correct side, at the cost of
-   more off-topic results.
-4. **The stance result carries over to contracts.** On clauses from 123 held-out NDAs, every other
-   system was again blind to whether a clause supports or contradicts a statement, and NLI was not.
+3. **A model that is told the claim and the side does far better on debates.** Across 64 debate
+   claims, reranking with a natural language inference (NLI) model put 92% of on-claim results on
+   the correct side, even after removing arguments that simply restate the claim. Systems without
+   NLI stayed at 50%.
+4. **On contracts it helps, but not reliably.** NLI beat chance on NDA clauses. On merger agreements
+   it worked for some statements and ranked the wrong side first for others.
 
 ## Does reranking help?
 
@@ -76,6 +77,30 @@ itself. On the first four claims, removing that prefix raised the model's abilit
 two sides from an AUROC of 0.462 to 0.624 (0.5 is chance). I found this fix after seeing the failed
 result, on claims that are also in the final test set.
 
+### A larger test: 64 claims
+
+Nine claims is a small sample, and args.me debaters label their own arguments. So I repeated the test
+on [IBM's argument dataset](https://huggingface.co/datasets/ibm-research/argument_quality_ranking_30k),
+where 10 people judged each argument's side. I kept arguments with at least 0.9 stance confidence and
+0.7 quality, and reported the 64 topics outside its dev split. Models and settings were unchanged.
+
+**Side margin** is (right-side results - wrong-side results) / 10 in the top 10. 0 means blind to the side.
+
+| System | All arguments (19,256) | Reasons only (10,585) |
+|---|---|---|
+| BM25 | +0.007 | -0.002 |
+| Dense | +0.089 | +0.001 |
+| Hybrid | +0.067 | -0.009 |
+| Hybrid + MiniLM | +0.097 | +0.002 |
+| Hybrid + NLI | **+0.990** | **+0.784** |
+| Hybrid + MiniLM + NLI | +0.830 | +0.578 |
+
+- **The first column is too easy.** Many arguments restate the claim ("we should *not* ban..."), so one
+  word gives away the side. After seeing that near-perfect score, I added the second column, which
+  drops arguments containing "should" and similar words, or the claim's own verdict word.
+- **NLI still beats chance on 61 of 64 claims** in the harder version (p < 0.001).
+- **Dense and MiniLM only looked slightly side-aware.** Without the wording cue, that disappeared.
+
 ## Does it hold for legal contracts?
 
 In contract review, a clause that permits something and a clause that forbids it use nearly the same
@@ -86,8 +111,6 @@ as "Receiving Party may create a copy of some Confidential Information in some c
 All decisions were made on the 61-contract dev split. The table is the 123-contract test split
 (7,167 clauses, 7 statements, 14 queries), scored with that setup unchanged.
 
-- **Side margin**: (right-side results - wrong-side results) / 10 in the top 10. A system that
-  ignores the requested side scores 0.
 - **On statement**: the share of the top 10 that is labelled evidence for or against the statement.
 
 | System | Side margin | On statement | nDCG@10 |
@@ -106,8 +129,32 @@ All decisions were made on the 61-contract dev split. The table is the 123-contr
 - **The gain is modest.** Given only labelled clauses, the NLI model separates supporting from
   contradicting ones with an average AUROC of 0.72 (0.5 is chance). It was never trained on contracts.
 - **Dense retrieval was the weakest retriever here**, after being the strongest on SciFact and FiQA.
+- **A larger reranker was worse here too.** Reranking 200 hybrid candidates, `bge-reranker-base`
+  scored 0.158 nDCG@10 against MiniLM's 0.321, and lower on all 7 statements. On dev, shortening the
+  query to the bare statement helped both models slightly but did not close the gap.
 - **Why a different measure from the debate table?** On dev, dense retrieval scored a misleading 0.64
   on "right side", because that measure skips queries with no on-topic results. Its side margin was 0.03.
+
+### Merger agreements: a mixed result
+
+[MAUD](https://huggingface.co/datasets/theatticusproject/maud) has expert answers to fixed questions
+about merger agreements. I wrote statements for the seven questions whose answers truly conflict, and
+fixed the wording before scoring anything. All 1,967 excerpts of up to 350 words form the corpus.
+
+| Statement | Side margin, hybrid + NLI | AUROC |
+|---|---|---|
+| Intervening Events must arise after signing | +0.80 | 0.82 |
+| Stockholders receive only cash | +0.45 | 0.87 |
+| Knowledge includes what an inquiry would reveal | +0.40 | 0.91 |
+| Ordinary course is an outright duty, not an efforts duty | +0.25 | 0.81 |
+| The fee can be due even if the other deal never closes | -0.15 | 0.58 |
+| Known events count if their consequences were unknown | -0.40 | 0.51 |
+| Entitled to specific performance, not merely to seek it | -0.40 | 0.31 |
+| **Average** | **+0.136** (p = 0.48) | |
+
+**The average is not distinguishable from chance.** AUROC, which scores labelled excerpts without any
+retrieval, shows the same split: NLI handles plain differences, and fails where the answer turns on an
+exception or a single word such as "seek". Hybrid + MiniLM averaged +0.021.
 
 ## Does combining relevance and stance help?
 
@@ -154,12 +201,14 @@ wording, so that counted as a miss.
 - One embedding model and mostly one reranker were tested, so the results may not carry over to others.
 - The FiQA queries are the first 200 by ID, not a random sample.
 - Several comparisons are reported without a multiple-testing correction.
-- The stance set is small. Its 18 queries come from nine claims, and each supporting/opposing pair
+- The args.me and contract sets are small. The 18 args.me queries come from nine claims, and each supporting/opposing pair
   mirrors the other, so they are not 18 independent tests.
 - The contract test has only 7 statements, because the other 10 of ContractNLI's 17 have fewer than
   five clauses on one side. Dev and test use different contracts but mostly the same statements.
 - Contract clauses are judged alone, though some only make sense next to their neighbours.
-- Debate stance labels come from the source debates. I spot-checked four of the nine claims.
+- args.me stance labels come from the source debates. I spot-checked four of the nine claims.
+- The MAUD labels are from experts, but no lawyer has reviewed the statements I wrote for them.
+- The "reasons only" filter is a word list, so some arguments that give away their side remain.
 - Latency was measured on a MacBook Air CPU, and excludes indexing. A GPU would change the trade-off.
 
 ## How it works
@@ -207,6 +256,13 @@ uv run python scripts/build_contractnli_data.py --split test
 uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --out results/contractnli_test
 uv run python scripts/stance_auroc.py --data cache/contractnli_test.json --out results/contractnli_test
 
+# Larger debate set and merger agreements (see the script for the two downloads)
+uv run python scripts/build_more_stance_data.py
+uv run python scripts/run_stance_eval.py --data cache/ibm_eval.json --out results/ibm_eval
+uv run python scripts/run_stance_eval.py --data cache/ibm_eval_reasons.json --out results/ibm_eval_reasons
+uv run python scripts/run_stance_eval.py --data cache/maud.json --out results/maud
+uv run python scripts/stance_auroc.py --data cache/maud.json --out results/maud
+
 # Combining MiniLM and NLI: choose on train and dev (repeat with --pool 100 and 200), then score
 uv run python scripts/build_contractnli_data.py --split train
 uv run python scripts/build_contractnli_data.py --split dev
@@ -214,12 +270,16 @@ uv run python scripts/tune_blend.py --data cache/contractnli_train.json --pool 5
 uv run python scripts/tune_blend.py --data cache/contractnli_dev.json --pool 50
 uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --pool 200 --out results/contractnli_test_pool200
 uv run python scripts/run_stance_eval.py --pool 200 --out results/argsme_pool200
+
+# Larger reranker on contracts
+uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --pool 200 \
+    --rerank-model BAAI/bge-reranker-base --out results/contractnli_test_bge
 ```
 
 ## Next steps
 
 - Vary the number of candidates reranked on SciFact and FiQA
-- Add more debate claims
+- Have a lawyer review the MAUD statements, and try a stronger NLI model or an LLM judge on them
 
 ## Data credit
 
@@ -227,3 +287,7 @@ ContractNLI is by Yuta Koreeda and Christopher D. Manning
 ([Findings of EMNLP 2021](https://aclanthology.org/2021.findings-emnlp.164/)), released under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The build script regroups its clauses and
 labels into retrieval queries, and drops clauses under four words.
+
+MAUD is by Wang et al. ([EMNLP 2023](https://aclanthology.org/2023.emnlp-main.1019/)), released under
+CC BY 4.0. IBM-ArgQ-Rank-30kArgs is by Gretz et al. ([paper](https://arxiv.org/abs/1911.11408)), listed
+as CC BY 3.0 on Hugging Face and CC BY-SA 3.0 on IBM's site. Neither text is redistributed here.

@@ -67,3 +67,8 @@ def test_sign_flip_p():
     assert sign_flip_p([0.0, 0.0]) == 1.0
     with pytest.raises(ValueError):
         sign_flip_p([])
+
+
+def test_sign_flip_p_with_many_claims():
+    assert sign_flip_p([0.1] * 60) < 0.001
+    assert sign_flip_p([0.1, -0.1] * 30) == 1.0
