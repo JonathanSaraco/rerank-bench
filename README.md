@@ -171,7 +171,7 @@ wording, so that counted as a miss.
 | Hybrid search | Reciprocal rank fusion of the two |
 | Reranking | Cross-encoders from `sentence-transformers` |
 | Stance reranking | `cross-encoder/nli-deberta-v3-small`, ranked by P(entailment) - P(contradiction), reversed for opposing queries |
-| Hosted reranking | Cohere Rerank client with caching, throttling, and retries; **not benchmarked yet** |
+| Hosted reranking | Cohere Rerank client with caching, throttling, and retries; not used in any result here |
 
 Library code is in `src/rerank_bench/`, and the experiments are in `scripts/`.
 
@@ -218,7 +218,6 @@ uv run python scripts/run_stance_eval.py --pool 200 --out results/argsme_pool200
 
 ## Next steps
 
-- Benchmark Cohere Rerank on the same candidates, both alone and combined with NLI
 - Vary the number of candidates reranked on SciFact and FiQA
 - Add more debate claims
 
