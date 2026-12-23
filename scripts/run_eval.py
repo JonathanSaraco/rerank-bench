@@ -19,7 +19,7 @@ from rerank_bench.bm25 import BM25Retriever
 from rerank_bench.data import load_beir
 from rerank_bench.dense import DenseRetriever
 from rerank_bench.fusion import rrf
-from rerank_bench.metrics import evaluate
+from rerank_bench.metrics import evaluate, mrr_at_k, ndcg_at_k
 from rerank_bench.rerank import Reranker
 
 Run = dict[str, list[tuple[str, float]]]  # query_id -> [(doc_id, score)], best first
@@ -144,6 +144,19 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     df.to_csv(out / "results.csv", index=False)
     print(f"\nSaved {out / 'results.csv'}")
+
+    # Per-query scores, for paired significance tests (scripts/compare_configs.py)
+    pq_rows = []
+    for name, (run, _, _) in runs.items():
+        run_ids = ids_only(run)
+        for qid in data.queries:
+            pq_rows.append({
+                "config": name, "query_id": qid,
+                "ndcg@10": ndcg_at_k(run_ids[qid], data.qrels[qid], 10),
+                "mrr@10": mrr_at_k(run_ids[qid], data.qrels[qid], 10),
+            })
+    pd.DataFrame(pq_rows).to_csv(out / "per_query.csv", index=False)
+    print(f"Saved {out / 'per_query.csv'}")
     print(
         f"Note: reranked recall@100 is capped by pool={args.pool}; "
         "compare nDCG@10 and MRR@10 across rows."
