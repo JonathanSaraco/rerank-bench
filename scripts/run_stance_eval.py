@@ -145,6 +145,13 @@ def main() -> None:
         reranked, rr_ms = rerank_all(reranker, run, data.queries, data.docs, args.pool)
         runs[f"{name} + rerank"] = (reranked, ms, rr_ms)
 
+    def add_fused(relevance: str, stance: str, name: str) -> None:
+        """Equal-weight rank fusion of two rerankings of the same candidates (tune_blend.py)."""
+        rel_run, ms, rel_ms = runs[relevance]
+        stance_run, _, stance_ms = runs[stance]
+        fused = {q: rrf([rel_run[q], stance_run[q]]) for q in data.queries}
+        runs[name] = (fused, ms, rel_ms + stance_ms)
+
     if not args.skip_nli:
         nli = NliReranker(args.nli_model, device=args.device)
         for base in ("dense", "hybrid (RRF)"):
@@ -162,6 +169,7 @@ def main() -> None:
                 out_run[qid] = nli.rerank(data.claims[qid], side, cands)
             nli_ms = (time.perf_counter() - t0) * 1000 / len(data.queries)
             runs[f"{base} + nli"] = (out_run, ms, nli_ms)
+            add_fused(f"{base} + rerank", f"{base} + nli", f"{base} + rerank + nli")
 
     if args.cohere:
         from rerank_bench.cohere_rerank import CohereReranker
@@ -177,6 +185,8 @@ def main() -> None:
             # network + server latency per query; NOT comparable to local CPU inference time
             api_ms = (co.api_seconds - api_before) * 1000 / len(data.queries)
             runs[f"{base} + cohere"] = (out_run, ms, api_ms)
+            if not args.skip_nli:
+                add_fused(f"{base} + cohere", f"{base} + nli", f"{base} + cohere + nli")
         print(f"Cohere: {co.n_api_calls} real calls, {co.n_cache_hits} cache hits")
 
     rows, top10 = [], {}

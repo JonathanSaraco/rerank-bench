@@ -109,6 +109,26 @@ All decisions were made on the 61-contract dev split. The table is the 123-contr
 - **Why a different measure from the debate table?** On dev, dense retrieval scored a misleading 0.64
   on "right side", because that measure skips queries with no on-topic results. Its side margin was 0.03.
 
+## Does combining relevance and stance help?
+
+MiniLM stays on topic but ignores sides. NLI finds the right side but drifts off topic. The obvious
+idea is to combine them, so I tested weighted blends and rank fusion at three candidate depths on
+ContractNLI's train and dev splits. The two splits preferred different setups, so I fixed the one
+with the best average, equal-weight rank fusion over 200 candidates, before scoring it below.
+
+| Hybrid search, then | Candidates | Contracts nDCG@10 | Contracts side margin | Debates nDCG@10 | Debates side margin |
+|---|---|---|---|---|---|
+| MiniLM | 200 | 0.321 | +0.007 | 0.483 | -0.022 |
+| NLI | 50 | 0.376 | +0.243 | 0.630 | +0.350 |
+| NLI | 200 | 0.359 | +0.257 | **0.344** | +0.261 |
+| MiniLM + NLI | 200 | 0.370 | +0.236 | 0.658 | +0.378 |
+
+- **Fusion did not detectably beat NLI over 50 candidates** on either test set (p = 0.89 and 0.38 on
+  nDCG@10), and on contracts it took 4.4 s per query instead of 0.8 s.
+- **What fusion adds is safety.** Given 200 debate candidates, NLI alone fell from 0.630 to 0.344 as
+  only 39% of its top 10 stayed on the claim. Fusion kept 84% on the claim.
+- **In practice:** use NLI alone on a short candidate list, and add a relevance score if the list is long.
+
 ## Where it fails
 
 **Reranking can undo a perfect result.** On FiQA, dense retrieval put the only relevant answer first
@@ -186,13 +206,20 @@ curl -L https://stanfordnlp.github.io/contract-nli/resources/contract-nli.zip \
 uv run python scripts/build_contractnli_data.py --split test
 uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --out results/contractnli_test
 uv run python scripts/stance_auroc.py --data cache/contractnli_test.json --out results/contractnli_test
+
+# Combining MiniLM and NLI: choose on train and dev (repeat with --pool 100 and 200), then score
+uv run python scripts/build_contractnli_data.py --split train
+uv run python scripts/build_contractnli_data.py --split dev
+uv run python scripts/tune_blend.py --data cache/contractnli_train.json --pool 50
+uv run python scripts/tune_blend.py --data cache/contractnli_dev.json --pool 50
+uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --pool 200 --out results/contractnli_test_pool200
+uv run python scripts/run_stance_eval.py --pool 200 --out results/argsme_pool200
 ```
 
 ## Next steps
 
-- Benchmark Cohere Rerank on the same candidates
-- Vary the number of candidates reranked (20, 50, 100)
-- Combine relevance and NLI scores, so results are both on topic and on the right side
+- Benchmark Cohere Rerank on the same candidates, both alone and combined with NLI
+- Vary the number of candidates reranked on SciFact and FiQA
 - Add more debate claims
 
 ## Data credit
