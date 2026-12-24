@@ -1,4 +1,4 @@
-"""Use DeepSeek as the stance reranker, on the same 50 hybrid candidates the NLI models were given.
+"""Use an LLM as the stance reranker, on the same 50 hybrid candidates the NLI models were given.
 
 Candidates are ranked by P(supports) - P(contradicts), reversed for opposing queries, as for NLI.
 Each (statement, text) pair is judged once and saved; answers from llm_judge.py are reused.
@@ -6,6 +6,10 @@ Each (statement, text) pair is judged once and saved; answers from llm_judge.py 
 Usage:
     uv run python scripts/llm_rerank.py --set maud --dry-run     # count the new texts, no calls
     uv run python scripts/llm_rerank.py --set maud               # needs DEEPSEEK_API_KEY
+
+Local model: it runs in its own environment, so this script lists the texts it still has to judge
+and prints the command that judges them. Run that, then run this again for the scores.
+    uv run python scripts/llm_rerank.py --set maud --model mlx-community/Qwen3.5-9B-MLX-4bit
 """
 from __future__ import annotations
 
@@ -53,6 +57,10 @@ def main() -> None:
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
 
+    remote = args.model.startswith("deepseek")
+    tag = "deepseek" if remote else "llm"  # the names llm_judge.py's results were saved under
+    label = "deepseek" if remote else "local llm"
+
     data = load_stance_dataset(f"cache/{args.set}.json")
     ids, texts = list(data.docs), list(data.docs.values())
     bm25 = BM25Retriever()
@@ -65,9 +73,9 @@ def main() -> None:
     hybrid = {q: rrf([bm25_run[q], dense_run[q]], top_n=100) for q in data.queries}
     pool = {q: [d for d, _ in hybrid[q][: args.pool]] for q in data.queries}
 
-    out = Path(f"results/{args.set}_deepseek_rerank")
+    out = Path(f"results/{args.set}_{tag}_rerank")
     log = out / "answers.jsonl"
-    answers = {**read_answers(Path(f"results/{args.set}_deepseek/llm_answers.jsonl"), args.model),
+    answers = {**read_answers(Path(f"results/{args.set}_{tag}/llm_answers.jsonl"), args.model),
                **read_answers(log, args.model)}
     wanted = list(dict.fromkeys((q.rsplit(":", 1)[0], d) for q in pool for d in pool[q]))
     todo = [w for w in wanted if w not in answers]
@@ -77,6 +85,13 @@ def main() -> None:
     if args.dry_run:
         return
 
+    if todo and not remote:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "pairs.json").write_text(json.dumps(todo))
+        print("Now run:\nPYTHONPATH=src uv run --no-project --python 3.12 --with mlx-lm "
+              f"python scripts/llm_judge.py --data cache/{args.set}.json --model {args.model} "
+              f"--pairs {out / 'pairs.json'} --out {out}")
+        return
     if todo:
         out.mkdir(parents=True, exist_ok=True)
         judge, t0 = DeepSeekJudge(args.model), time.perf_counter()
@@ -101,8 +116,8 @@ def main() -> None:
         llm_run[q] = rank_by_stance(pool[q], side, {d: answers[claim_id, d] for d in pool[q]})
     minilm = Reranker("cross-encoder/ms-marco-MiniLM-L-6-v2", device="cpu")
     rel_run, _ = rerank_all(minilm, hybrid, data.queries, data.docs, args.pool)
-    runs = {"hybrid": hybrid, "hybrid + deepseek": llm_run,
-            "hybrid + rerank + deepseek": {q: rrf([rel_run[q], llm_run[q]]) for q in data.queries}}
+    runs = {"hybrid": hybrid, f"hybrid + {label}": llm_run,
+            f"hybrid + rerank + {label}": {q: rrf([rel_run[q], llm_run[q]]) for q in data.queries}}
 
     rows, margins = [], {}
     for name, run in runs.items():
@@ -112,10 +127,10 @@ def main() -> None:
         margins[name] = per_claim_breakdown(
             run_ids, data.queries, data.qrels, data.wrong_side, metric="side_margin")
     m = pd.DataFrame(margins)
-    for label, folder in (("nli small", args.set), ("nli large", f"{args.set}_nli_large")):
+    for nli, folder in (("nli small", args.set), ("nli large", f"{args.set}_nli_large")):
         saved = Path(f"results/{folder}/stance_margin_per_claim.csv")
         if saved.exists():
-            m[label] = pd.read_csv(saved, index_col=0)[HYBRID_NLI]
+            m[nli] = pd.read_csv(saved, index_col=0)[HYBRID_NLI]
     out.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(rows).round(4)
     df.to_csv(out / "results.csv", index=False)
@@ -127,8 +142,8 @@ def main() -> None:
         print(f"  {name:28s} {m[name].mean():+.3f}  p={sign_flip_p(m[name]):.3f}")
     for name in ("nli small", "nli large"):
         if name in m:
-            diff = m["hybrid + deepseek"] - m[name]
-            print(f"  deepseek - {name}: {diff.mean():+.3f}, better on {(diff > 0).sum()}, "
+            diff = (m[f"hybrid + {label}"] - m[name]).round(6)
+            print(f"  {label} - {name}: {diff.mean():+.3f}, better on {(diff > 0).sum()}, "
                   f"worse on {(diff < 0).sum()} of {len(diff)}, p={sign_flip_p(diff):.3f}")
 
 

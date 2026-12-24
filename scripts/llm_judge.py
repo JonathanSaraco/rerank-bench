@@ -165,14 +165,18 @@ def main() -> None:
     p.add_argument("--max-per-side", type=int, default=100)
     p.add_argument("--limit", type=int, help="only judge this many texts, as a trial; no scores")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--pairs", help="judge the pairs listed by llm_rerank.py instead; no scores")
     p.add_argument("--out", required=True)
     args = p.parse_args()
 
     data = json.loads(Path(args.data).read_text())
-    items = sample(data, args.max_per_side, args.seed)
+    if args.pairs:
+        items = [(cid, "", doc) for cid, doc in json.loads(Path(args.pairs).read_text())]
+    else:
+        items = sample(data, args.max_per_side, args.seed)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    log = out / "llm_answers.jsonl"
+    log = out / ("answers.jsonl" if args.pairs else "llm_answers.jsonl")
     done = {}
     if log.exists():
         for line in log.read_text().splitlines():
@@ -199,8 +203,8 @@ def main() -> None:
             f.flush()
             if n % 50 == 0:
                 print(f"{n}/{len(todo)}  {time.perf_counter() - t0:.0f}s", flush=True)
-    if args.limit:
-        print(f"Trial done: {len(todo)} texts, lowest letter mass "
+    if args.limit or args.pairs:
+        print(f"Done: {len(todo)} texts, lowest letter mass "
               f"{min((r['letter_mass'] for r in done.values()), default=0)}")
         return
 

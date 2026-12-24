@@ -37,8 +37,9 @@ them. "We" below means the two of us.
    for some statements and ranked the wrong side first for others. A larger NLI model helped, but still
    failed on the same three statements.
 5. **LLMs get those statements right.** As a reranker, DeepSeek V4 Pro had a side margin of +0.66 on
-   merger agreements, against +0.28 for the larger NLI model. A 9B model running on a laptop judged
-   the labelled excerpts almost as well as DeepSeek.
+   merger agreements, against +0.28 for the larger NLI model. Qwen3.5-9B, a free model running on a
+   laptop, scored +0.56, but took about two minutes per search, and with only seven statements its lead
+   over the larger NLI model is not statistically certain (p = 0.08).
 6. **On financial news it keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
    did about as well as FinBERT, a finance sentiment model. It can also tell *which* asset a headline
    is good for, which FinBERT cannot.
@@ -218,24 +219,42 @@ P(supports) - P(contradicts), averaged over two orders of the options.
 **Reranking the same 50 hybrid candidates.** Side margin, with the p-value against 0. "Best possible" is what a perfect
 judge would score with these candidates:
 
-| | Small NLI | Large NLI | DeepSeek | MiniLM + DeepSeek | Best possible |
+| | Small NLI | Large NLI | Qwen 9B | DeepSeek | Best possible |
 |---|---|---|---|---|---|
-| Merger agreements | +0.136 (0.48) | +0.279 (0.22) | **+0.664 (0.02)** | +0.464 (0.02) | +0.779 |
-| NDA clauses | +0.243 (0.03) | +0.257 (0.03) | **+0.400 (0.02)** | +0.293 (0.02) | +0.543 |
+| Merger agreements | +0.136 (0.48) | +0.279 (0.22) | +0.557 (0.02) | **+0.664 (0.02)** | +0.779 |
+| NDA clauses | +0.243 (0.03) | +0.257 (0.03) | +0.379 (0.02) | **+0.400 (0.02)** | +0.543 |
 
 - **The answers were in the text, and NLI was missing them.** The pass mark, set before the test, was an AUROC of at
   least 0.75 on the three statements NLI failed. Both LLMs passed on all three.
-- **DeepSeek is the better reranker on merger agreements.** It beat the large NLI model on 6 of 7 statements and tied on
+- **DeepSeek beats NLI as a reranker on merger agreements.** It did better than the large NLI model on 6 of 7 statements and tied on
   the other (p = 0.03). Its margins on the three hard statements were +0.80, +0.60, and +0.50.
-- **It is not better everywhere.** On what counts as knowledge, the small NLI model scored +0.40 and DeepSeek +0.25.
-- **The NDA gain is less certain** (p = 0.09 against large NLI). Some labels look wrong: a clause saying information
+- **Qwen met one of its two pass marks**, both set before the test:
+  - *Beat large NLI on merger agreements with p below 0.05:* **missed.** It did better on 6 of 7 statements and worse
+    on 1 (p = 0.08).
+  - *Score at least +0.20 on each of the three hard statements:* **met, one only just.** It scored +0.80, +0.50, and
+    +0.20. The last is the termination fee statement, where DeepSeek scored +0.50.
+- **Qwen favoured the right side on every statement.** Its margin was above zero on all 14, though as low as +0.15 on
+  two NDA statements. Neither NLI model was above zero on all 14.
+- **DeepSeek looks stronger than Qwen on merger agreements**, better on 5 statements and tied on 2 (p = 0.06). On NDAs
+  they were close (p = 0.50).
+- **LLMs are not better everywhere.** On what counts as knowledge, the small NLI model scored +0.40, DeepSeek +0.25, and
+  Qwen +0.20.
+- **The NDA gains are less certain** (against large NLI, p = 0.09 for DeepSeek and 0.17 for Qwen). Some labels look wrong: a clause saying information
   "means but is not limited to" technical matters is labelled as supporting "only technical information".
-- **Adding MiniLM's ranking hurt here**, although it helped NLI on SEntFiN.
+- **Adding MiniLM's ranking hurt here** (merger agreements fell to +0.464 with DeepSeek and +0.371 with Qwen), although it helped NLI on SEntFiN.
 - **The LLMs may have seen this data.** Both datasets are public, so they could be in the models' training text.
 - **This does not show why LLMs do better.** They differ from the NLI models in size, training, and instructions: the
   prompt tells them to watch for exceptions, conditions, and exact wording.
 
-Qwen was only tested as a judge, not as a reranker.
+**Qwen is free but slow.** Approximate time to rerank 50 merger excerpts on the same MacBook Air. The NLI models ran on
+its CPU and Qwen on its GPU, so this compares the setups as we ran them, not the models alone:
+
+| Small NLI | Large NLI | Qwen 9B |
+|---|---|---|
+| 2 seconds | 20 seconds | 2 minutes |
+
+NDA clauses are shorter and took Qwen a little over a minute. That could suit a careful document review, but not live
+search. Qwen's times are estimated from its average time per text while judging the labelled texts.
 
 ## Does it work for bullish and bearish news?
 
@@ -330,7 +349,8 @@ wording, so that counted as a miss.
 - Several comparisons are reported without a multiple-testing correction.
 - The args.me and contract sets are small. The 18 args.me queries come from nine claims, and each supporting/opposing pair
   mirrors the other, so they are not 18 independent tests.
-- The contract test has only 7 statements, because the other 10 of ContractNLI's 17 have fewer than
+- Each contract set has only 7 statements, so one statement can decide whether a gain counts as significant.
+- The NDA test has only 7 statements, because the other 10 of ContractNLI's 17 have fewer than
   five clauses on one side. Dev and test use different contracts but mostly the same statements.
 - Contract clauses are judged alone, though some only make sense next to their neighbours.
 - args.me stance labels come from the source debates. Only four of the nine claims were spot-checked.
@@ -340,7 +360,7 @@ wording, so that counted as a miss.
 - The finance claims overlap. The Sensex and Nifty move together, so 71 claims are not 71 independent tests.
 - Some finance claims have fewer than 10 headlines on a side, so a perfect side margin is below 1 (about 0.89
   on SEntFiN).
-- Latency was measured on a MacBook Air CPU, and excludes indexing. A GPU would change the trade-off.
+- Latency was measured on a MacBook Air (CPU, except for Qwen), and excludes indexing. A GPU would change the trade-off.
 
 ## Related work
 
@@ -377,7 +397,7 @@ earlier work may exist.
 | Hybrid search | Reciprocal rank fusion of the two |
 | Reranking | Cross-encoders from `sentence-transformers` |
 | Stance reranking | `cross-encoder/nli-deberta-v3-small`, ranked by P(entailment) - P(contradiction), reversed for opposing queries |
-| LLM reranking | DeepSeek V4 Pro (API), ranked by P(supports) - P(contradicts), reversed for opposing queries |
+| LLM reranking | DeepSeek V4 Pro (API) or Qwen3.5-9B (local, 4-bit), ranked by P(supports) - P(contradicts), reversed for opposing queries |
 | Sentiment reranking | `ProsusAI/finbert`, ranked by P(positive) - P(negative), reversed for bearish queries |
 | Hosted reranking | Cohere Rerank client with caching, throttling, and retries; not used in any result here |
 
@@ -442,9 +462,11 @@ uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json \
 uv run python scripts/llm_judge.py --model deepseek-v4-pro --data cache/maud.json --out results/maud_deepseek
 uv run python scripts/llm_rerank.py --set maud
 
-# The same judge with a local model (Apple silicon only)
+# The same with a local model (Apple silicon only). llm_rerank.py prints a command that judges the
+# remaining texts; run it, then run llm_rerank.py again for the scores. Repeat with contractnli_test.
 PYTHONPATH=src uv run --no-project --python 3.12 --with mlx-lm \
     python scripts/llm_judge.py --data cache/maud.json --out results/maud_llm
+uv run python scripts/llm_rerank.py --set maud --model mlx-community/Qwen3.5-9B-MLX-4bit
 
 # Financial news (see the script for the two downloads)
 uv run python scripts/build_finance_data.py
@@ -460,8 +482,8 @@ uv run python scripts/compare_finance.py --suffix _fullquery
 ## Next steps
 
 - Vary the number of candidates reranked on SciFact and FiQA
-- Have a lawyer review the MAUD statements, and add more of them
-- Test the local LLM as a reranker, and LLMs on debates and financial news
+- Add more merger statements, which is what most limits the conclusions here, and have a lawyer review them
+- Test LLMs on debates and financial news
 - Add central bank statements, labelled as favouring tighter or looser policy
 
 ## Data credit
