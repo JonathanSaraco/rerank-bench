@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from rerank_bench.argsme import load_stance_dataset, save_stance_dataset
 from rerank_bench.finance import (
     build_forex_dataset,
     build_sentfin_dataset,
@@ -59,6 +60,14 @@ def test_parse_decisions_handles_apostrophes():
         "dr reddy's": "neutral", "l&t": "positive"}
     with pytest.raises(ValueError):
         parse_decisions("{}")
+
+
+def test_search_text_is_optional_and_survives_saving(tmp_path):
+    assert not build_sentfin_dataset(SF_ROWS, [GOLD], "eval", min_per_side=1).search
+    ds = build_sentfin_dataset(SF_ROWS, [{**GOLD, "search": "gold"}], "eval", min_per_side=1)
+    assert ds.search == {"gold:pro": "gold", "gold:con": "gold"}
+    save_stance_dataset(ds, tmp_path / "d.json")
+    assert load_stance_dataset(tmp_path / "d.json") == ds
 
 
 def test_mixed_headlines():

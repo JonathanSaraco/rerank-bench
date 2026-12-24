@@ -122,6 +122,8 @@ def main() -> None:
     p.add_argument("--cohere-model", default="rerank-v3.5")
     p.add_argument("--cohere-interval", type=float, default=6.5,
                    help="seconds between real API calls (trial keys are rate limited)")
+    p.add_argument("--full-query-search", action="store_true",
+                   help="search with the full query even if the data has a shorter search text")
     p.add_argument("--out", default="results")
     args = p.parse_args()
 
@@ -136,8 +138,11 @@ def main() -> None:
     dense.index(doc_ids, texts)
 
     runs = {}
-    bm25_run, bm25_ms = search_all(bm25.search, data.queries, depth)
-    dense_run, dense_ms = search_all(dense.search, data.queries, depth)
+    # Rerankers always read the full query; only the first-stage search uses the shorter text.
+    short = {} if args.full_query_search else data.search
+    search_text = {q: short.get(q, text) for q, text in data.queries.items()}
+    bm25_run, bm25_ms = search_all(bm25.search, search_text, depth)
+    dense_run, dense_ms = search_all(dense.search, search_text, depth)
     hybrid_run = {q: rrf([bm25_run[q], dense_run[q]], top_n=depth) for q in data.queries}
     runs["bm25"] = (bm25_run, bm25_ms, 0.0)
     runs["dense"] = (dense_run, dense_ms, 0.0)

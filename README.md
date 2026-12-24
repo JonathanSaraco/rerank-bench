@@ -4,8 +4,9 @@
 
 Many search and RAG systems work in two stages: a fast *retriever* finds candidates, then a slower
 *reranker* reads each candidate alongside the query and reorders them. This project measures that
-second stage on scientific claims (SciFact) and financial questions (FiQA), then on four
-stance-retrieval test sets I built from debate arguments (args.me, IBM) and contracts (ContractNLI, MAUD).
+second stage on scientific claims (SciFact) and financial questions (FiQA), then on six
+stance-retrieval test sets built from debate arguments (args.me, IBM), contracts (ContractNLI, MAUD), and
+financial news (SEntFiN, forex headlines).
 
 ## Findings
 
@@ -21,7 +22,11 @@ stance-retrieval test sets I built from debate arguments (args.me, IBM) and cont
    the correct side, even after removing arguments that simply restate the claim. Systems without
    NLI stayed at 50%.
 4. **On contracts it helps, but not reliably.** NLI beat chance on NDA clauses. On merger agreements
-   it worked for some statements and ranked the wrong side first for others.
+   it worked for some statements and ranked the wrong side first for others. A larger NLI model
+   helped, but still failed on the same three statements.
+5. **On financial news it keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
+   did about as well as FinBERT, a finance sentiment model. It can also tell *which* asset a headline
+   is good for, which FinBERT cannot.
 
 ## Does reranking help?
 
@@ -156,6 +161,73 @@ fixed the wording before scoring anything. All 1,967 excerpts of up to 350 words
 retrieval, shows the same split: NLI handles plain differences, and fails where the answer turns on an
 exception or a single word such as "seek". Hybrid + MiniLM averaged +0.021.
 
+### Is the NLI model just too small?
+
+I repeated both contract tests with `nli-deberta-v3-large`, the large version of the same model, and
+changed nothing else. Side margin, hybrid + NLI:
+
+| | Small | Large |
+|---|---|---|
+| Intervening Events must arise after signing | +0.80 | +0.90 |
+| Stockholders receive only cash | +0.45 | +0.50 |
+| Knowledge includes what an inquiry would reveal | +0.40 | +0.10 |
+| Ordinary course is an outright duty | +0.25 | +0.65 |
+| The fee can be due even if the other deal never closes | -0.15 | -0.10 |
+| Known events can count | -0.40 | 0.00 |
+| Entitled to specific performance | -0.40 | -0.10 |
+| **Merger average** | +0.136 | **+0.279** |
+| **NDA average** | +0.243 | **+0.257** |
+
+- **Size is not the whole problem.** The three statements the small model got backwards are still at or
+  below zero. The large model is closer to guessing than to being wrong.
+- **The evidence for a gain is weak.** The large model did better on 6 of 7 merger statements (p = 0.16),
+  and its average is still not clearly above chance (p = 0.22). With dense search it is (+0.271, p = 0.03).
+- **On NDAs, size made almost no difference.**
+
+## Does it work for bullish and bearish news?
+
+Someone researching a position may want only the news that supports it, or only the news against it.
+I built two test sets from headlines labelled by people:
+
+- **[SEntFiN](https://github.com/pyRis/SEntFiN)**: 10,686 headlines, labelled separately for each asset they
+  mention. 71 claims, such as "The news is positive for gold."
+- **[Forex news](https://zenodo.org/records/7976208)**: 2,265 headlines on five currency pairs. 5 claims, such
+  as "EURUSD will rise: the euro will strengthen against the US dollar."
+
+A harder version of each drops every headline with a word such as "rises", "weak", or "bullish". The rival
+is [FinBERT](https://huggingface.co/ProsusAI/finbert), which rates a headline as positive or negative but
+never sees the claim. Side margin, reranking 50 hybrid candidates:
+
+| Test set | Claims | MiniLM | FinBERT | NLI | NLI - FinBERT |
+|---|---|---|---|---|---|
+| SEntFiN | 71 | +0.015 | +0.466 | **+0.492** | +0.026 (p = 0.12) |
+| SEntFiN, no direction words | 17 | +0.006 | +0.274 | **+0.368** | +0.094 (p = 0.001) |
+| Forex | 5 | +0.020 | +0.360 | **+0.530** | +0.170 (p = 0.13) |
+| Forex, no direction words | 5 | -0.010 | +0.230 | **+0.290** | +0.060 (p = 0.63) |
+
+- **On ordinary headlines, NLI and FinBERT are about level.** On SEntFiN, 91% and 93% of their on-topic
+  results were on the right side, against 51% for MiniLM.
+- **NLI's lead without direction words is tentative.** It drops to +0.038 (p = 0.19) once MiniLM's ranking is
+  fused with both.
+- **NLI knows which asset is meant.** Some headlines are good for one asset and bad for another. NLI scored
+  the right asset higher in 55 of 65 such pairs (85%). FinBERT always ties, because it never sees the claim.
+- **Combining relevance and stance scored best on SEntFiN**: nDCG@10 was 0.705 for MiniLM + NLI, 0.616 for NLI
+  alone, and 0.438 for MiniLM alone.
+- **Five currency pairs are too few to test.** Even 5 wins out of 5 would give p = 0.06.
+
+**This is the second run.** In the first, the search step used the full query, such as "News supporting this
+claim: The news is positive for gold", and BM25 matched "news" instead of "gold". I switched the search step to
+the asset name, checked that on 10 held-out claims, and rescored. The rerankers' input did not change.
+
+| First run, full query | MiniLM | FinBERT | NLI | NLI - FinBERT |
+|---|---|---|---|---|
+| SEntFiN | +0.030 | +0.329 | +0.370 | +0.042 (p = 0.03) |
+| SEntFiN, no direction words | +0.015 | +0.247 | +0.350 | +0.103 (p < 0.001) |
+| Forex | +0.100 | +0.180 | +0.390 | +0.210 (p = 0.19) |
+| Forex, no direction words | +0.040 | +0.180 | +0.240 | +0.060 (p = 0.50) |
+
+These tests find headlines that *express* a view on an asset. They do not predict prices.
+
 ## Does combining relevance and stance help?
 
 MiniLM stays on topic but ignores sides. NLI finds the right side but drifts off topic. The obvious
@@ -208,7 +280,11 @@ wording, so that counted as a miss.
 - Contract clauses are judged alone, though some only make sense next to their neighbours.
 - args.me stance labels come from the source debates. I spot-checked four of the nine claims.
 - The MAUD labels are from experts, but no lawyer has reviewed the statements I wrote for them.
-- The "reasons only" filter is a word list, so some arguments that give away their side remain.
+- The "reasons only" and "no direction words" filters are word lists, so some giveaways remain.
+- Some SEntFiN labels look wrong, and headlines labelled for a narrower name than the claim count as misses.
+- The finance claims overlap. The Sensex and Nifty move together, so 71 claims are not 71 independent tests.
+- Some finance claims have fewer than 10 headlines on a side, so a perfect side margin is below 1 (about 0.89
+  on SEntFiN).
 - Latency was measured on a MacBook Air CPU, and excludes indexing. A GPU would change the trade-off.
 
 ## Related work
@@ -234,7 +310,7 @@ That search ignores stance, and that NLI can help, were both known before this p
   also reports weak results from NLI.
 
 What I did not find is a test of retrieving contract clauses for or against a given statement, or a
-comparison of NLI reranking on debates and contracts. This was a short search, not a full review, so
+comparison of NLI reranking across debates, contracts, and financial news. This was a short search, not a full review, so
 earlier work may exist.
 
 ## How it works
@@ -246,6 +322,7 @@ earlier work may exist.
 | Hybrid search | Reciprocal rank fusion of the two |
 | Reranking | Cross-encoders from `sentence-transformers` |
 | Stance reranking | `cross-encoder/nli-deberta-v3-small`, ranked by P(entailment) - P(contradiction), reversed for opposing queries |
+| Sentiment reranking | `ProsusAI/finbert`, ranked by P(positive) - P(negative), reversed for bearish queries |
 | Hosted reranking | Cohere Rerank client with caching, throttling, and retries; not used in any result here |
 
 Library code is in `src/rerank_bench/`, and the experiments are in `scripts/`.
@@ -300,12 +377,27 @@ uv run python scripts/run_stance_eval.py --pool 200 --out results/argsme_pool200
 # Larger reranker on contracts
 uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --pool 200 \
     --rerank-model BAAI/bge-reranker-base --out results/contractnli_test_bge
+
+# Larger NLI model on contracts (repeat with cache/maud.json)
+uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json \
+    --nli-model cross-encoder/nli-deberta-v3-large --out results/contractnli_test_nli_large
+
+# Financial news (see the script for the two downloads)
+uv run python scripts/build_finance_data.py
+for d in sentfin_eval sentfin_eval_no_direction forex forex_no_direction; do
+    uv run python scripts/run_stance_eval.py --data cache/$d.json --finbert --out results/$d
+    uv run python scripts/run_stance_eval.py --data cache/$d.json --finbert --full-query-search \
+        --out results/${d}_fullquery
+done
+uv run python scripts/compare_finance.py
+uv run python scripts/compare_finance.py --suffix _fullquery
 ```
 
 ## Next steps
 
 - Vary the number of candidates reranked on SciFact and FiQA
-- Have a lawyer review the MAUD statements, and try a stronger NLI model or an LLM judge on them
+- Have a lawyer review the MAUD statements, and try an LLM judge on them
+- Add central bank statements, labelled as favouring tighter or looser policy
 
 ## Data credit
 
@@ -317,3 +409,7 @@ labels into retrieval queries, and drops clauses under four words.
 MAUD is by Wang et al. ([EMNLP 2023](https://aclanthology.org/2023.emnlp-main.1019/)), released under
 CC BY 4.0. IBM-ArgQ-Rank-30kArgs is by Gretz et al. ([paper](https://arxiv.org/abs/1911.11408)), listed
 as CC BY 3.0 on Hugging Face and CC BY-SA 3.0 on IBM's site. Neither text is redistributed here.
+
+SEntFiN is by Sinha et al. ([paper](https://arxiv.org/abs/2305.12257)), released under the MIT licence. The
+forex headlines are by Fatouros and Kouroumali ([Zenodo](https://zenodo.org/records/7976208)), released under
+CC BY 4.0. Neither text is redistributed here.

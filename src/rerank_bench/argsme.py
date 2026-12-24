@@ -36,6 +36,8 @@ class StanceDataset(Dataset):
     wrong_side: dict[str, set[str]] = field(default_factory=dict)
     # query_id -> the claim the query is about
     claims: dict[str, str] = field(default_factory=dict)
+    # query_id -> shorter text for the first-stage search, where the full query would mislead it
+    search: dict[str, str] = field(default_factory=dict)
 
 
 def _norm_stance(raw) -> str | None:
@@ -165,6 +167,8 @@ def save_stance_dataset(ds: StanceDataset, path: str | Path) -> None:
         "wrong_side": {q: sorted(v) for q, v in ds.wrong_side.items()},
         "claims": ds.claims,
     }
+    if ds.search:
+        payload["search"] = ds.search
     path.write_text(json.dumps(payload))
 
 
@@ -176,4 +180,5 @@ def load_stance_dataset(path: str | Path) -> StanceDataset:
         qrels=p["qrels"],
         wrong_side={q: set(v) for q, v in p["wrong_side"].items()},
         claims=p["claims"],
+        search=p.get("search", {}),
     )

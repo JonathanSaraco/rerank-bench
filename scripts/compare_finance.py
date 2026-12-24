@@ -6,8 +6,11 @@
 
 Usage:
     uv run python scripts/compare_finance.py
+    uv run python scripts/compare_finance.py --suffix _fullquery
 """
 from __future__ import annotations
+
+import argparse
 
 import pandas as pd
 
@@ -31,9 +34,13 @@ def mixed_pairs(data) -> list[tuple[str, str, str]]:
 
 
 def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--suffix", default="", help="read results/<set><suffix>")
+    args = p.parse_args()
+
     print("Side margin@10, hybrid search")
     for name in SETS:
-        m = pd.read_csv(f"results/{name}/stance_margin_per_claim.csv", index_col=0)
+        m = pd.read_csv(f"results/{name}{args.suffix}/stance_margin_per_claim.csv", index_col=0)
         nli, fin = m["hybrid (RRF) + nli"], m["hybrid (RRF) + finbert"]
         diff = nli - fin
         print(f"  {name:28s} NLI {nli.mean():+.3f}  FinBERT {fin.mean():+.3f}  "

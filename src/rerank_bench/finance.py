@@ -48,13 +48,16 @@ def parse_decisions(raw: str) -> dict[str, str]:
     return {name.strip().lower(): label for name, label in found}
 
 
-def _add_claim(ds: StanceDataset, claim_id: str, claim: str, found: dict[str, list[str]]) -> None:
+def _add_claim(ds: StanceDataset, c: dict, found: dict[str, list[str]]) -> None:
+    claim = c["claim"]
     for side, other, verb in (("pro", "con", "supporting"), ("con", "pro", "opposing")):
-        qid = f"{claim_id}:{side}"
+        qid = f"{c['id']}:{side}"
         ds.queries[qid] = f"News {verb} this claim: {claim}"
         ds.qrels[qid] = {d: 1 for d in found[side]}
         ds.wrong_side[qid] = set(found[other])
         ds.claims[qid] = claim
+        if "search" in c:
+            ds.search[qid] = c["search"]
 
 
 def _build(
@@ -71,7 +74,7 @@ def _build(
             if len(given) == 1 and (side := SIDES.get(next(iter(given)))):
                 found[side].append(doc_id)
         if min(len(found["pro"]), len(found["con"])) >= min_per_side:
-            _add_claim(ds, c["id"], c["claim"], found)
+            _add_claim(ds, c, found)
     return ds
 
 
