@@ -105,6 +105,7 @@ def main() -> None:
     from rerank_bench.dense import DenseRetriever
     from rerank_bench.nli import NliReranker
     from rerank_bench.rerank import Reranker
+    from rerank_bench.sentiment import SentimentReranker
 
     p = argparse.ArgumentParser()
     p.add_argument("--data", default="data/stance_dataset.json")
@@ -114,6 +115,8 @@ def main() -> None:
     p.add_argument("--rerank-model", default="cross-encoder/ms-marco-MiniLM-L-6-v2")
     p.add_argument("--nli-model", default="cross-encoder/nli-deberta-v3-small")
     p.add_argument("--skip-nli", action="store_true")
+    p.add_argument("--finbert", action="store_true",
+                   help="also rerank by FinBERT sentiment, which ignores the claim (financial news)")
     p.add_argument("--cohere", action="store_true",
                    help="also run Cohere Rerank (needs COHERE_API_KEY; real calls are cached)")
     p.add_argument("--cohere-model", default="rerank-v3.5")
@@ -152,24 +155,29 @@ def main() -> None:
         fused = {q: rrf([rel_run[q], stance_run[q]]) for q in data.queries}
         runs[name] = (fused, ms, rel_ms + stance_ms)
 
-    if not args.skip_nli:
-        nli = NliReranker(args.nli_model, device=args.device)
+    def add_stance(model, label: str) -> None:
+        """Rerank dense and hybrid with a model that is given the claim and the side separately."""
         for base in ("dense", "hybrid (RRF)"):
             run, ms, _ = runs[base]
             t0 = time.perf_counter()
             out_run = {}
             for qid, ranked in run.items():
                 side = qid.rsplit(":", 1)[1]  # "pro" or "con"
-                # NLI sees the argument only: the indexed text starts with the claim itself,
+                # The model sees the argument only: the indexed text starts with the claim itself,
                 # which hands the model the hypothesis (see scripts/stance_auroc.py).
                 cands = [
                     (d, strip_claim_prefix(data.docs[d], data.claims[qid]))
                     for d, _ in ranked[: args.pool]
                 ]
-                out_run[qid] = nli.rerank(data.claims[qid], side, cands)
-            nli_ms = (time.perf_counter() - t0) * 1000 / len(data.queries)
-            runs[f"{base} + nli"] = (out_run, ms, nli_ms)
-            add_fused(f"{base} + rerank", f"{base} + nli", f"{base} + rerank + nli")
+                out_run[qid] = model.rerank(data.claims[qid], side, cands)
+            stance_ms = (time.perf_counter() - t0) * 1000 / len(data.queries)
+            runs[f"{base} + {label}"] = (out_run, ms, stance_ms)
+            add_fused(f"{base} + rerank", f"{base} + {label}", f"{base} + rerank + {label}")
+
+    if not args.skip_nli:
+        add_stance(NliReranker(args.nli_model, device=args.device), "nli")
+    if args.finbert:
+        add_stance(SentimentReranker(device=args.device), "finbert")
 
     if args.cohere:
         from rerank_bench.cohere_rerank import CohereReranker
