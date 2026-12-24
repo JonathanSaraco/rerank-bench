@@ -1,7 +1,7 @@
 """Build a stance test set from MAUD (Wang et al., 2023): expert-labelled merger agreements.
 
 MAUD asks fixed questions about merger agreement excerpts. It has no statements to support or
-contradict, so maud_statements.json supplies one per question and says which expert answers fall on
+contradict, so maud_statements.json and maud_statements_new.json supply them and say which expert answers fall on
 each side. The labels are the experts'; the statement wording is this project's. Only questions
 whose answers truly conflict are used: many MAUD "No" answers just mean the excerpt is silent.
 """
@@ -22,7 +22,9 @@ def build_maud_dataset(
     """
     ids: dict[str, str] = {}
     sides: dict[str, dict[str, set[str]]] = {s["id"]: {"pro": set(), "con": set()} for s in statements}
-    by_question = {s["question"]: s for s in statements}
+    by_question: dict[str, list[dict]] = {}
+    for s in statements:
+        by_question.setdefault(s["question"], []).append(s)
     for r in rows:
         if r["data_type"] != "main":  # the rest are shortened or synthetic copies
             continue
@@ -30,8 +32,7 @@ def build_maud_dataset(
         if len(text.split()) > max_words:
             continue
         doc_id = ids.setdefault(text, f"maud:{len(ids)}")
-        s = by_question.get(r["question"])
-        if s:
+        for s in by_question.get(r["question"], []):
             for side in ("pro", "con"):
                 if r["answer"] in s[side]:
                     sides[s["id"]][side].add(doc_id)

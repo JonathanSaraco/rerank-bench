@@ -34,12 +34,11 @@ them. "We" below means the two of us.
    the correct side, even after removing arguments that simply restate the claim. Systems without
    NLI stayed at 50%.
 4. **On contracts NLI is unreliable.** It beat chance on NDA clauses. On merger agreements it worked
-   for some statements and ranked the wrong side first for others. A larger NLI model helped, but still
-   failed on the same three statements.
-5. **LLMs get those statements right.** As a reranker, DeepSeek V4 Pro had a side margin of +0.66 on
-   merger agreements, against +0.28 for the larger NLI model. Qwen3.5-9B, a free model running on a
-   laptop, scored +0.56, but took about two minutes per search, and with only seven statements its lead
-   over the larger NLI model is not statistically certain (p = 0.08).
+   for some statements and ranked the wrong side first for others. A larger NLI model did not reliably
+   help.
+5. **LLMs do much better on merger agreements.** Across 14 statements, DeepSeek V4 Pro had an average side
+   margin of +0.61, against +0.21 for the larger NLI model (p = 0.0002). Qwen3.5-9B, a free model
+   running on a laptop, scored +0.52 (p = 0.002), but took two to three minutes per search.
 6. **On financial news it keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
    did about as well as FinBERT, a finance sentiment model. It can also tell *which* asset a headline
    is good for, which FinBERT cannot.
@@ -233,7 +232,7 @@ judge would score with these candidates:
     on 1 (p = 0.08).
   - *Score at least +0.20 on each of the three hard statements:* **met, one only just.** It scored +0.80, +0.50, and
     +0.20. The last is the termination fee statement, where DeepSeek scored +0.50.
-- **Qwen favoured the right side on every statement.** Its margin was above zero on all 14, though as low as +0.15 on
+- **Qwen favoured the right side on every statement.** Its margin was above zero on all 14 (7 merger, 7 NDA), though as low as +0.15 on
   two NDA statements. Neither NLI model was above zero on all 14.
 - **DeepSeek looks stronger than Qwen on merger agreements**, better on 5 statements and tied on 2 (p = 0.06). On NDAs
   they were close (p = 0.50).
@@ -251,10 +250,49 @@ its CPU and Qwen on its GPU, so this compares the setups as we ran them, not the
 
 | Small NLI | Large NLI | Qwen 9B |
 |---|---|---|
-| 2 seconds | 20 seconds | 2 minutes |
+| 2 seconds | 20-25 seconds | 2-3 minutes |
 
 NDA clauses are shorter and took Qwen a little over a minute. That could suit a careful document review, but not live
-search. Qwen's times are estimated from its average time per text while judging the labelled texts.
+search. Qwen's times are estimated from its average time per text.
+
+### Does it hold on new merger statements?
+
+Seven statements were too few to settle whether Qwen beats large NLI, so we added seven more from MAUD. Claude drafted
+them after checking samples of the excerpts, and Jonathan approved the wording. The wording and Qwen's pass marks were
+fixed before any model scored them. The search, models, and prompt did not change. Side margin on the same 50 hybrid
+candidates:
+
+| New statement (shortened) | Small NLI | Large NLI | Qwen 9B | DeepSeek | Best possible |
+|---|---|---|---|---|---|
+| Asset offers must cover all or substantially all assets | +0.40 | +0.55 | +0.75 | +0.70 | +0.85 |
+| Board can change its recommendation: "reasonably likely" is enough | +0.35 | 0.00 | +0.70 | +0.85 | +1.00 |
+| Consent promise covers every restricted action | +0.15 | -0.05 | +0.50 | +0.75 | +0.85 |
+| Fee is triggered only by the same rival proposal | +0.20 | +0.50 | +0.50 | +0.55 | +0.60 |
+| Only a material breach stops the target ending the deal | +0.10 | -0.10 | +0.45 | +0.60 | +0.95 |
+| A deal signed eleven months later can trigger the fee | 0.00 | +0.10 | +0.30 | +0.30 | +0.30 |
+| Board can talk to a rival: "reasonably likely" is enough | 0.00 | +0.05 | +0.20 | +0.20 | +0.65 |
+| **New seven, average** | +0.171 | +0.150 | +0.486 | **+0.564** | +0.743 |
+| First seven, average | +0.136 | +0.279 | +0.557 | **+0.664** | +0.779 |
+| **All 14, average** | +0.154 | +0.214 | +0.521 | **+0.614** | +0.761 |
+
+**Qwen passed all three marks:**
+
+| Mark | Result |
+|---|---|
+| New seven: average above 0, with p below 0.05 | +0.486, p = 0.02 |
+| New seven: at least +0.20 on 5 or more | 7 of 7, one of them exactly +0.20 |
+| All 14: beats large NLI, with p below 0.05 | better on 12, worse on 1, tied on 1, p = 0.002 |
+
+- **The gain does not rest on the first seven**, whose results we had already seen. On the new seven alone, Qwen beat
+  large NLI on 6 and tied on 1 (p = 0.03).
+- **DeepSeek beat large NLI on 13 of 14 and tied on the other** (p = 0.0002). It had no pass mark for this run.
+- **DeepSeek is a little better than Qwen**: +0.09 on average over all 14 (p = 0.008).
+- **The larger NLI model did not reliably help.** It scored slightly below the small one on the new seven.
+- **Search limits some scores.** For the eleven months statement, search found only 3 of the 10 contradicting excerpts, so
+  both LLMs already have the best possible score.
+- **Adding MiniLM hurt again.** On the new seven, DeepSeek fell to +0.443 and Qwen to +0.386.
+- **The 14 statements are not fully independent.** Three ask about the same termination fee clauses, and two turn on
+  the same "would" or "reasonably likely" wording, so the p-values are somewhat optimistic.
 
 ## Does it work for bullish and bearish news?
 
@@ -349,7 +387,8 @@ wording, so that counted as a miss.
 - Several comparisons are reported without a multiple-testing correction.
 - The args.me and contract sets are small. The 18 args.me queries come from nine claims, and each supporting/opposing pair
   mirrors the other, so they are not 18 independent tests.
-- Each contract set has only 7 statements, so one statement can decide whether a gain counts as significant.
+- The contract sets are small (14 merger and 7 NDA statements), and some merger statements share excerpts or wording.
+- Three of the new merger statements have only 10 or 11 excerpts on one side, which makes their scores less stable.
 - The NDA test has only 7 statements, because the other 10 of ContractNLI's 17 have fewer than
   five clauses on one side. Dev and test use different contracts but mostly the same statements.
 - Contract clauses are judged alone, though some only make sense next to their neighbours.
@@ -468,6 +507,12 @@ PYTHONPATH=src uv run --no-project --python 3.12 --with mlx-lm \
     python scripts/llm_judge.py --data cache/maud.json --out results/maud_llm
 uv run python scripts/llm_rerank.py --set maud --model mlx-community/Qwen3.5-9B-MLX-4bit
 
+# The seven new merger statements: small and large NLI, then the LLMs as above with --set maud_new
+uv run python scripts/run_stance_eval.py --data cache/maud_new.json --out results/maud_new
+uv run python scripts/run_stance_eval.py --data cache/maud_new.json \
+    --nli-model cross-encoder/nli-deberta-v3-large --out results/maud_new_nli_large
+uv run python scripts/llm_rerank.py --set maud_new
+
 # Financial news (see the script for the two downloads)
 uv run python scripts/build_finance_data.py
 for d in sentfin_eval sentfin_eval_no_direction forex forex_no_direction; do
@@ -482,7 +527,7 @@ uv run python scripts/compare_finance.py --suffix _fullquery
 ## Next steps
 
 - Vary the number of candidates reranked on SciFact and FiQA
-- Add more merger statements, which is what most limits the conclusions here, and have a lawyer review them
+- Have a lawyer review the merger statements
 - Test LLMs on debates and financial news
 - Add central bank statements, labelled as favouring tighter or looser policy
 

@@ -52,9 +52,19 @@ def test_maud_bad_answer_string_raises():
         build_maud_dataset([_row("pays cash", "Cash")], STATEMENTS)
 
 
-def test_statement_file_is_consistent():
-    items = json.loads((Path(__file__).parents[1] / "maud_statements.json").read_text())
-    assert len({s["id"] for s in items}) == len({s["question"] for s in items}) == len(items)
+def test_maud_two_statements_can_share_a_question():
+    other = {"id": "t", "question": "Q", "statement": "Some stock.", "pro": ["Stock"], "con": ["Cash"]}
+    ds = build_maud_dataset([_row("pays cash", "Cash"), _row("pays stock", "Stock")], [*STATEMENTS, other])
+    assert [ds.docs[d] for d in ds.qrels["s:pro"]] == ["pays cash"]
+    assert [ds.docs[d] for d in ds.qrels["t:pro"]] == ["pays stock"]
+
+
+def test_statement_files_are_consistent():
+    root = Path(__file__).parents[1]
+    files = [json.loads((root / f).read_text()) for f in ("maud_statements.json", "maud_statements_new.json")]
+    items = [s for f in files for s in f]
+    assert len({s["id"] for s in items}) == len(items) == 14
+    assert all(len({s["question"] for s in f}) == len(f) for f in files)
     assert all(not set(s["pro"]) & set(s["con"]) for s in items)
 
 

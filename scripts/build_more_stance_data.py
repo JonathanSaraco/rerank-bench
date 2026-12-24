@@ -43,8 +43,10 @@ def main() -> None:
     report("ibm_dev", build_ibm_dataset(ibm, {"dev"}))
     report("ibm_eval", build_ibm_dataset(ibm, {"train", "test"}))  # nothing here is trained
     report("ibm_eval_reasons", build_ibm_dataset(ibm, {"train", "test"}, reasons_only=True))
-    statements = json.loads(Path("maud_statements.json").read_text())
-    report("maud", build_maud_dataset(read_all("cache/maud"), statements))
+    maud = read_all("cache/maud")
+    # Same excerpts in both sets. The second seven statements were written after the first were scored.
+    for name, file in (("maud", "maud_statements.json"), ("maud_new", "maud_statements_new.json")):
+        report(name, build_maud_dataset(maud, json.loads(Path(file).read_text())))
 
 
 if __name__ == "__main__":

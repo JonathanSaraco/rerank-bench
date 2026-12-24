@@ -1,0 +1,99 @@
+[
+ {
+  "id": "maud-consent-scope",
+  "question": "Application of Buyer consent requirement (negative interim covenant)-Answer",
+  "statement": "The buyer's promise not to unreasonably withhold consent covers every restricted action, not just some of them.",
+  "pro": [
+   "Applies to all negative covenants"
+  ],
+  "con": [
+   "Applies only to specified negative covenants"
+  ]
+ },
+ {
+  "id": "maud-breach-material",
+  "question": "Limitations on FTR Exercise-Answer",
+  "statement": "Only a material breach of the no-shop, not a minor one, stops the target from ending the deal to accept a superior offer.",
+  "pro": [
+   "Material breach of no-shop",
+   "Material breach of no-shop resulting in a Superior Offer"
+  ],
+  "con": [
+   "Any breach of no-shop",
+   "Breach of no-shop resulting in a Superior Offer"
+  ]
+ },
+ {
+  "id": "maud-talks-duty",
+  "question": "Fiduciary exception:  Board determination standard-Answer (no-shop)",
+  "statement": "The board may negotiate with a rival bidder if refusing would be reasonably likely to conflict with its fiduciary duties; it does not have to find that refusing would conflict with them.",
+  "pro": [
+   "\"Reasonably likely/expected breach\" of fiduciary duties",
+   "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties",
+   "\"Reasonably likely/expected violation\" of fiduciary duties"
+  ],
+  "con": [
+   "\"Breach\" of fiduciary duties",
+   "\"Inconsistent\" with fiduciary duties",
+   "\"Violation\" of fiduciary duties"
+  ]
+ },
+ {
+  "id": "maud-recommendation-duty",
+  "question": "COR standard (superior offer)",
+  "statement": "The board may change its recommendation for a superior offer if not doing so would be reasonably likely to conflict with its fiduciary duties; it does not have to find that it would conflict with them.",
+  "pro": [
+   "\"Reasonably likely/expected breach\" of fiduciary duties",
+   "\"Reasonably likely/expected to be inconsistent\" with fiduciary duties",
+   "\"Reasonably likely/expected violation\" of fiduciary duties"
+  ],
+  "con": [
+   "\"Breach\" of fiduciary duties",
+   "\"Inconsistent\" with fiduciary duties",
+   "\"Violation\" of fiduciary duties"
+  ]
+ },
+ {
+  "id": "maud-tail-same-bid",
+  "question": "Acquisition Proposal Timing-Answer",
+  "statement": "After termination, the fee is triggered only by the rival proposal that was made before termination, not by a different one.",
+  "pro": [
+   "Same Acquisition Proposal - Must sign during Tail Period (no closing requirement)",
+   "Same Acquisition Proposal - Must sign during Tail Period and close after Tail Period"
+  ],
+  "con": [
+   "Same Acquisition Proposal - Must be approved or not opposed (or another similar action) during Tail Period and transaction must close after Tail Period, Different Acquisition Proposal - Must be approved or not opposed (or another similar action) during Tail Period and transaction must close after Tail Period",
+   "Same Acquisition Proposal - Must be approved or not opposed to (or another similar action) during Tail Period (no closing requirement), Different Acquisition Proposal - Must be approved or not opposed (or another similar action) during Tail Period (no closing requirement)",
+   "Same Acquisition Proposal - Must close during Tail Period, Different Acquisition Proposal must close during Tail Period",
+   "Same Acquisition Proposal - Must sign during Tail Period (no closing requirement), Different Acquisition Proposal - Must sign during Tail Period (no closing requirement)",
+   "Same Acquisition Proposal - Must sign during Tail Period (no closing requirement), Different Acquisition Proposal - Must sign during Tail Period and close after Tail Period",
+   "Same Acquisition Proposal - Must sign during Tail Period and close after Tail Period, Different Acquisition Proposal - Must sign during Tail Period and close after Tail Period"
+  ]
+ },
+ {
+  "id": "maud-tail-length",
+  "question": "Tail Period Length-Answer",
+  "statement": "The termination fee can still be triggered by a rival deal signed eleven months after termination.",
+  "pro": [
+   "12 months or longer",
+   "within 12 months"
+  ],
+  "con": [
+   "within 6 months",
+   "within 9 months"
+  ]
+ },
+ {
+  "id": "maud-superior-assets",
+  "question": "Definition includes asset deals-Answer",
+  "statement": "An offer to buy the target's assets counts as a superior offer only if it covers all or substantially all of them.",
+  "pro": [
+   "\"All or substantially all\""
+  ],
+  "con": [
+   "50%",
+   "Greater than 50% but not \"all or substantially all\"",
+   "Less than 50%"
+  ]
+ }
+]
