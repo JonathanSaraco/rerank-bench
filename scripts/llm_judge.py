@@ -77,23 +77,36 @@ def letters_from_logprobs(top: list[dict]) -> tuple[np.ndarray, float]:
         if letter in ("A", "B", "C"):
             got["ABC".index(letter)] += math.exp(t["logprob"])
     if got.sum() == 0:
-        raise ValueError(f"No A, B, or C among the likely tokens: {[t['token'] for t in top]}")
+        raise ValueError(f"No A, B, or C among the likely tokens: "
+                         f"{[(t['token'], round(t['logprob'], 1)) for t in top]}")
     return got / got.sum(), float(got.sum())
 
 
 class DeepSeekJudge:
-    """Thinking is off, because the letter probabilities are needed instead of a written answer."""
+    """Thinking is off, because the letter probabilities are needed instead of a written answer.
 
-    def __init__(self, model_name: str, url: str = "https://api.deepseek.com/chat/completions"):
-        self.model_name, self.url = model_name, url
+    The reply is started for the model with `prefix` (a beta feature), so that the next token is
+    the letter and not the start of a sentence. Temperature stays at 1: at 0 the API reports every
+    token but the top one as -9999.
+    """
+
+    def __init__(self, model_name: str, prefix: str = "Answer:",
+                 url: str = "https://api.deepseek.com/beta/chat/completions"):
+        self.model_name, self.prefix, self.url = model_name, prefix, url
         self.key = os.environ.get("DEEPSEEK_API_KEY", "")
         if not self.key:
             raise SystemExit("Set DEEPSEEK_API_KEY first.")
 
     def letter_probs(self, prompt: str) -> tuple[np.ndarray, float]:
+        return letters_from_logprobs(self.top_tokens(prompt))
+
+    def top_tokens(self, prompt: str) -> list[dict]:
+        messages = [{"role": "user", "content": prompt}]
+        if self.prefix:
+            messages.append({"role": "assistant", "content": self.prefix, "prefix": True})
         body = json.dumps({
-            "model": self.model_name, "messages": [{"role": "user", "content": prompt}],
-            "thinking": {"type": "disabled"}, "temperature": 0, "max_tokens": 1,
+            "model": self.model_name, "messages": messages,
+            "thinking": {"type": "disabled"}, "temperature": 1, "max_tokens": 1,
             "logprobs": True, "top_logprobs": 20,
         }).encode()
         req = urllib.request.Request(self.url, data=body, headers={
@@ -102,8 +115,11 @@ class DeepSeekJudge:
             try:
                 with urllib.request.urlopen(req, timeout=120) as resp:
                     answer = json.load(resp)
-                return letters_from_logprobs(
-                    answer["choices"][0]["logprobs"]["content"][0]["top_logprobs"])
+                content = (answer["choices"][0].get("logprobs") or {}).get("content")
+                if content:
+                    return content[0]["top_logprobs"]
+                if attempt == 5:  # an empty reply; asking again usually works
+                    raise SystemExit("DeepSeek kept sending empty replies.")
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 500, 502, 503) or attempt == 5:
                     raise SystemExit(f"DeepSeek error {e.code}: {e.read().decode()[:300]}") from None
@@ -130,6 +146,16 @@ class MlxJudge:
         p = mx.softmax(self.model(mx.array([ids]))[0, -1].astype(mx.float32))
         got = np.array([float(p[i]) for i in self.letters])
         return got / got.sum(), float(got.sum())
+
+
+def judge_text(judge, text: str, claim: str) -> tuple[list[list[float]], float]:
+    """[supports, contradicts, neither] for each letter order, and the lower letter mass."""
+    probs, mass = [], []
+    for swapped in (False, True):
+        q, m = judge.letter_probs(build_prompt(text, claim, swapped))
+        probs.append([round(float(x), 5) for x in (q[[1, 0, 2]] if swapped else q)])
+        mass.append(m)
+    return probs, round(min(mass), 4)
 
 
 def main() -> None:
@@ -159,15 +185,9 @@ def main() -> None:
 
     def ask(item: tuple[str, str, str]) -> dict:
         cid, side, doc = item
-        probs, mass = [], []
-        for swapped in (False, True):
-            q, m = judge.letter_probs(
-                build_prompt(data["docs"][doc], data["claims"][f"{cid}:pro"], swapped))
-            probs.append(q[[1, 0, 2]] if swapped else q)  # -> supports, contradicts, neither
-            mass.append(m)
+        probs, mass = judge_text(judge, data["docs"][doc], data["claims"][f"{cid}:pro"])
         return {"model": args.model, "claim": cid, "side": side, "doc": doc,
-                "probs": [[round(float(x), 5) for x in q] for q in probs],
-                "letter_mass": round(min(mass), 4)}
+                "probs": probs, "letter_mass": mass}
 
     todo = [i for i in items if (i[0], i[2]) not in done][: args.limit]
     # The local model runs one text at a time, in this thread; the API takes several at once.

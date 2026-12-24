@@ -33,3 +33,13 @@ def test_sample_is_capped_and_repeatable():
     got = llm_judge.sample(data, 5, 0)
     assert got == llm_judge.sample(data, 5, 0)
     assert [side for _, side, _ in got] == ["pro"] * 5 + ["con"] * 3
+
+
+def test_rank_by_stance_reverses_for_con(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "scripts"))
+    from llm_rerank import rank_by_stance
+
+    answers = {"neither": [[0, 0, 1], [0, 0, 1]], "against": [[0, 1, 0], [0, 0.8, 0.2]],
+               "for": [[1, 0, 0], [0.6, 0, 0.4]]}
+    assert [d for d, _ in rank_by_stance(list(answers), "pro", answers)] == ["for", "neither", "against"]
+    assert [d for d, _ in rank_by_stance(list(answers), "con", answers)] == ["against", "neither", "for"]

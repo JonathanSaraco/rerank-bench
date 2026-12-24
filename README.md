@@ -33,10 +33,13 @@ them. "We" below means the two of us.
    claims, reranking with a natural language inference (NLI) model put 92% of on-claim results on
    the correct side, even after removing arguments that simply restate the claim. Systems without
    NLI stayed at 50%.
-4. **On contracts it helps, but not reliably.** NLI beat chance on NDA clauses. On merger agreements
-   it worked for some statements and ranked the wrong side first for others. A larger NLI model
-   helped, but still failed on the same three statements.
-5. **On financial news it keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
+4. **On contracts NLI is unreliable.** It beat chance on NDA clauses. On merger agreements it worked
+   for some statements and ranked the wrong side first for others. A larger NLI model helped, but still
+   failed on the same three statements.
+5. **LLMs get those statements right.** As a reranker, DeepSeek V4 Pro had a side margin of +0.66 on
+   merger agreements, against +0.28 for the larger NLI model. A 9B model running on a laptop judged
+   the labelled excerpts almost as well as DeepSeek.
+6. **On financial news it keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
    did about as well as FinBERT, a finance sentiment model. It can also tell *which* asset a headline
    is good for, which FinBERT cannot.
 
@@ -190,11 +193,49 @@ changed nothing else. Side margin, hybrid + NLI:
 | **Merger average** | +0.136 | **+0.279** |
 | **NDA average** | +0.243 | **+0.257** |
 
-- **Size is not the whole problem.** The three statements the small model got backwards are still at or
+- **A larger NLI model is not enough.** The three statements the small model got backwards are still at or
   below zero. The large model is closer to guessing than to being wrong.
 - **The evidence for a gain is weak.** The large model did better on 6 of 7 merger statements (p = 0.16),
   and its average is still not clearly above chance (p = 0.22). With dense search it is (+0.271, p = 0.03).
 - **On NDAs, size made almost no difference.**
+
+### Can an LLM do better?
+
+We asked two LLMs whether each text supports a statement, contradicts it, or does neither: DeepSeek V4 Pro through
+its API, and Qwen3.5-9B compressed to 4 bits on a MacBook Air. Both had step-by-step reasoning turned off. The score is
+P(supports) - P(contradicts), averaged over two orders of the options.
+
+**Judging labelled texts, with no search.** AUROC, where 0.5 is guessing and 1.0 is perfect:
+
+| | Small NLI | Large NLI | Qwen 9B | DeepSeek |
+|---|---|---|---|---|
+| Entitled to specific performance | 0.31 | 0.48 | 0.96 | **0.99** |
+| Known events can count | 0.51 | 0.59 | 0.95 | **0.98** |
+| The fee can be due even if the other deal never closes | 0.58 | 0.66 | 0.93 | **0.98** |
+| **Merger average (7 statements)** | 0.69 | 0.74 | 0.95 | **0.98** |
+| **NDA average (7 statements)** | 0.72 | 0.73 | 0.78 | **0.79** |
+
+**Reranking the same 50 hybrid candidates.** Side margin, with the p-value against 0. "Best possible" is what a perfect
+judge would score with these candidates:
+
+| | Small NLI | Large NLI | DeepSeek | MiniLM + DeepSeek | Best possible |
+|---|---|---|---|---|---|
+| Merger agreements | +0.136 (0.48) | +0.279 (0.22) | **+0.664 (0.02)** | +0.464 (0.02) | +0.779 |
+| NDA clauses | +0.243 (0.03) | +0.257 (0.03) | **+0.400 (0.02)** | +0.293 (0.02) | +0.543 |
+
+- **The answers were in the text, and NLI was missing them.** The pass mark, set before the test, was an AUROC of at
+  least 0.75 on the three statements NLI failed. Both LLMs passed on all three.
+- **DeepSeek is the better reranker on merger agreements.** It beat the large NLI model on 6 of 7 statements and tied on
+  the other (p = 0.03). Its margins on the three hard statements were +0.80, +0.60, and +0.50.
+- **It is not better everywhere.** On what counts as knowledge, the small NLI model scored +0.40 and DeepSeek +0.25.
+- **The NDA gain is less certain** (p = 0.09 against large NLI). Some labels look wrong: a clause saying information
+  "means but is not limited to" technical matters is labelled as supporting "only technical information".
+- **Adding MiniLM's ranking hurt here**, although it helped NLI on SEntFiN.
+- **The LLMs may have seen this data.** Both datasets are public, so they could be in the models' training text.
+- **This does not show why LLMs do better.** They differ from the NLI models in size, training, and instructions: the
+  prompt tells them to watch for exceptions, conditions, and exact wording.
+
+Qwen was only tested as a judge, not as a reranker.
 
 ## Does it work for bullish and bearish news?
 
@@ -284,6 +325,7 @@ wording, so that counted as a miss.
 ## Limitations
 
 - One embedding model and mostly one reranker were tested, so the results may not carry over to others.
+- The LLMs were tested only on contracts, with one prompt.
 - The FiQA queries are the first 200 by ID, not a random sample.
 - Several comparisons are reported without a multiple-testing correction.
 - The args.me and contract sets are small. The 18 args.me queries come from nine claims, and each supporting/opposing pair
@@ -335,6 +377,7 @@ earlier work may exist.
 | Hybrid search | Reciprocal rank fusion of the two |
 | Reranking | Cross-encoders from `sentence-transformers` |
 | Stance reranking | `cross-encoder/nli-deberta-v3-small`, ranked by P(entailment) - P(contradiction), reversed for opposing queries |
+| LLM reranking | DeepSeek V4 Pro (API), ranked by P(supports) - P(contradicts), reversed for opposing queries |
 | Sentiment reranking | `ProsusAI/finbert`, ranked by P(positive) - P(negative), reversed for bearish queries |
 | Hosted reranking | Cohere Rerank client with caching, throttling, and retries; not used in any result here |
 
@@ -395,6 +438,14 @@ uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json --po
 uv run python scripts/run_stance_eval.py --data cache/contractnli_test.json \
     --nli-model cross-encoder/nli-deberta-v3-large --out results/contractnli_test_nli_large
 
+# LLM judge and reranker (set DEEPSEEK_API_KEY; the API is paid). Repeat with contractnli_test.
+uv run python scripts/llm_judge.py --model deepseek-v4-pro --data cache/maud.json --out results/maud_deepseek
+uv run python scripts/llm_rerank.py --set maud
+
+# The same judge with a local model (Apple silicon only)
+PYTHONPATH=src uv run --no-project --python 3.12 --with mlx-lm \
+    python scripts/llm_judge.py --data cache/maud.json --out results/maud_llm
+
 # Financial news (see the script for the two downloads)
 uv run python scripts/build_finance_data.py
 for d in sentfin_eval sentfin_eval_no_direction forex forex_no_direction; do
@@ -409,7 +460,8 @@ uv run python scripts/compare_finance.py --suffix _fullquery
 ## Next steps
 
 - Vary the number of candidates reranked on SciFact and FiQA
-- Have a lawyer review the MAUD statements, and try an LLM judge on them
+- Have a lawyer review the MAUD statements, and add more of them
+- Test the local LLM as a reranker, and LLMs on debates and financial news
 - Add central bank statements, labelled as favouring tighter or looser policy
 
 ## Data credit
