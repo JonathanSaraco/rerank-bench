@@ -8,6 +8,18 @@ second stage on scientific claims (SciFact) and financial questions (FiQA), then
 stance-retrieval test sets built from debate arguments (args.me, IBM), contracts (ContractNLI, MAUD), and
 financial news (SEntFiN, forex headlines).
 
+## Who did what
+
+This project was built with Claude, Anthropic's AI assistant, through Claude Code.
+
+- **Me:** the idea of testing RAG retrieval and reranking on many kinds of stance, the choice of areas to
+  test (including contracts and financial news), and the decisions on what to run and publish.
+- **Claude:** finding datasets, drafting the merger and finance claims, writing much of the code, running and
+  analysing experiments, searching the literature, and drafting this README.
+
+I approved the merger and finance claims before they were scored. No lawyer or finance expert has reviewed
+them. "We" below means the two of us.
+
 ## Findings
 
 1. **Reranking helped only where the retriever was weak.** On FiQA, a MiniLM reranker raised BM25 by
@@ -79,14 +91,14 @@ to be modelled explicitly, not that NLI is a better general-purpose reranker.
 
 **The first NLI attempt failed.** It scored at chance because every document began with the claim
 itself. On the first four claims, removing that prefix raised the model's ability to separate the
-two sides from an AUROC of 0.462 to 0.624 (0.5 is chance). I found this fix after seeing the failed
+two sides from an AUROC of 0.462 to 0.624 (0.5 is chance). We found this fix after seeing the failed
 result, on claims that are also in the final test set.
 
 ### A larger test: 64 claims
 
-Nine claims is a small sample, and args.me debaters label their own arguments. So I repeated the test
+Nine claims is a small sample, and args.me debaters label their own arguments. So we repeated the test
 on [IBM's argument dataset](https://huggingface.co/datasets/ibm-research/argument_quality_ranking_30k),
-where 10 people judged each argument's side. I kept arguments with at least 0.9 stance confidence and
+where 10 people judged each argument's side. We kept arguments with at least 0.9 stance confidence and
 0.7 quality, and reported the 64 topics outside its dev split. Models and settings were unchanged.
 
 **Side margin** is (right-side results - wrong-side results) / 10 in the top 10. 0 means blind to the side.
@@ -101,7 +113,7 @@ where 10 people judged each argument's side. I kept arguments with at least 0.9 
 | Hybrid + MiniLM + NLI | +0.830 | +0.578 |
 
 - **The first column is too easy.** Many arguments restate the claim ("we should *not* ban..."), so one
-  word gives away the side. After seeing that near-perfect score, I added the second column, which
+  word gives away the side. After seeing that near-perfect score, we added the second column, which
   drops arguments containing "should" and similar words, or the claim's own verdict word.
 - **NLI still beats chance on 61 of 64 claims** in the harder version (p < 0.001).
 - **Dense and MiniLM only looked slightly side-aware.** Without the wording cue, that disappeared.
@@ -109,7 +121,7 @@ where 10 people judged each argument's side. I kept arguments with at least 0.9 
 ## Does it hold for legal contracts?
 
 In contract review, a clause that permits something and a clause that forbids it use nearly the same
-words. I turned [ContractNLI](https://stanfordnlp.github.io/contract-nli/) into the same kind of
+words. We turned [ContractNLI](https://stanfordnlp.github.io/contract-nli/) into the same kind of
 test: pool the clauses of many NDAs, then ask for those that support, or contradict, a statement such
 as "Receiving Party may create a copy of some Confidential Information in some circumstances."
 
@@ -143,8 +155,8 @@ All decisions were made on the 61-contract dev split. The table is the 123-contr
 ### Merger agreements: a mixed result
 
 [MAUD](https://huggingface.co/datasets/theatticusproject/maud) has expert answers to fixed questions
-about merger agreements. I wrote statements for the seven questions whose answers truly conflict, and
-fixed the wording before scoring anything. All 1,967 excerpts of up to 350 words form the corpus.
+about merger agreements. Claude drafted statements for the seven questions whose answers truly
+conflict, and the wording was fixed before scoring anything. All 1,967 excerpts of up to 350 words form the corpus.
 
 | Statement | Side margin, hybrid + NLI | AUROC |
 |---|---|---|
@@ -163,7 +175,7 @@ exception or a single word such as "seek". Hybrid + MiniLM averaged +0.021.
 
 ### Is the NLI model just too small?
 
-I repeated both contract tests with `nli-deberta-v3-large`, the large version of the same model, and
+We repeated both contract tests with `nli-deberta-v3-large`, the large version of the same model, and
 changed nothing else. Side margin, hybrid + NLI:
 
 | | Small | Large |
@@ -187,7 +199,8 @@ changed nothing else. Side margin, hybrid + NLI:
 ## Does it work for bullish and bearish news?
 
 Someone researching a position may want only the news that supports it, or only the news against it.
-I built two test sets from headlines labelled by people:
+We built two test sets from headlines labelled by people. Claude drafted the claims, and their wording
+was fixed before scoring:
 
 - **[SEntFiN](https://github.com/pyRis/SEntFiN)**: 10,686 headlines, labelled separately for each asset they
   mention. 71 claims, such as "The news is positive for gold."
@@ -216,7 +229,7 @@ never sees the claim. Side margin, reranking 50 hybrid candidates:
 - **Five currency pairs are too few to test.** Even 5 wins out of 5 would give p = 0.06.
 
 **This is the second run.** In the first, the search step used the full query, such as "News supporting this
-claim: The news is positive for gold", and BM25 matched "news" instead of "gold". I switched the search step to
+claim: The news is positive for gold", and BM25 matched "news" instead of "gold". We switched the search step to
 the asset name, checked that on 10 held-out claims, and rescored. The rerankers' input did not change.
 
 | First run, full query | MiniLM | FinBERT | NLI | NLI - FinBERT |
@@ -231,8 +244,8 @@ These tests find headlines that *express* a view on an asset. They do not predic
 ## Does combining relevance and stance help?
 
 MiniLM stays on topic but ignores sides. NLI finds the right side but drifts off topic. The obvious
-idea is to combine them, so I tested weighted blends and rank fusion at three candidate depths on
-ContractNLI's train and dev splits. The two splits preferred different setups, so I fixed the one
+idea is to combine them, so we tested weighted blends and rank fusion at three candidate depths on
+ContractNLI's train and dev splits. The two splits preferred different setups, so we fixed the one
 with the best average, equal-weight rank fusion over 200 candidates, before scoring it below.
 
 | Hybrid search, then | Candidates | Contracts nDCG@10 | Contracts side margin | Debates nDCG@10 | Debates side margin |
@@ -278,8 +291,8 @@ wording, so that counted as a miss.
 - The contract test has only 7 statements, because the other 10 of ContractNLI's 17 have fewer than
   five clauses on one side. Dev and test use different contracts but mostly the same statements.
 - Contract clauses are judged alone, though some only make sense next to their neighbours.
-- args.me stance labels come from the source debates. I spot-checked four of the nine claims.
-- The MAUD labels are from experts, but no lawyer has reviewed the statements I wrote for them.
+- args.me stance labels come from the source debates. Only four of the nine claims were spot-checked.
+- The MAUD labels are from experts, but no lawyer has reviewed the statements, which Claude drafted.
 - The "reasons only" and "no direction words" filters are word lists, so some giveaways remain.
 - Some SEntFiN labels look wrong, and headlines labelled for a narrower name than the claim count as misses.
 - The finance claims overlap. The Sensex and Nifty move together, so 71 claims are not 71 independent tests.
@@ -295,13 +308,13 @@ That search ignores stance, and that NLI can help, were both known before this p
   have limited ability to tell supporting documents from opposing ones.
   [Sparacino et al. (2026)](https://arxiv.org/abs/2608.28283), the closest work to this, found that
   embedding models follow topic and ignore the requested stance, and that an off-the-shelf reranker
-  barely helped. They improve this by fine-tuning the embedding model; I use an off-the-shelf NLI
+  barely helped. They improve this by fine-tuning the embedding model; we use an off-the-shelf NLI
   reranker instead.
 - **Stance and NLI in ranking.** [Jo et al. (2021)](https://aclanthology.org/2021.findings-emnlp.264/)
   used NLI to retrieve counterevidence. [Reimer et al. (2023)](https://aclanthology.org/2023.argmining-1.5/)
   reranked by stance, and found that significant gains mostly need a very accurate stance detector. A
   [course project](https://github.com/grsx394/argument-retrieval-stance) reranks args.me with NLI to
-  balance the two sides, where I ask for one side.
+  balance the two sides, where we ask for one side.
 - **Negation and contradiction.** [NevIR](https://arxiv.org/abs/2305.07614) showed that most retrieval
   models handle negation no better than chance, with cross-encoders doing best.
   [SparseCL](https://arxiv.org/abs/2406.10746) trains embeddings to find contradicting documents.
@@ -309,7 +322,7 @@ That search ignores stance, and that NLI can help, were both known before this p
   not by side. [CLASH](https://arxiv.org/abs/2611.36774) finds clauses that contradict each other, and
   also reports weak results from NLI.
 
-What I did not find is a test of retrieving contract clauses for or against a given statement, or a
+What we did not find is a test of retrieving contract clauses for or against a given statement, or a
 comparison of NLI reranking across debates, contracts, and financial news. This was a short search, not a full review, so
 earlier work may exist.
 
