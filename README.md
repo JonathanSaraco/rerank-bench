@@ -574,3 +574,8 @@ as CC BY 3.0 on Hugging Face and CC BY-SA 3.0 on IBM's site. Neither text is red
 SEntFiN is by Sinha et al. ([paper](https://arxiv.org/abs/2305.12257)), released under the MIT licence. The
 forex headlines are by Fatouros and Kouroumali ([Zenodo](https://zenodo.org/records/7976208)), released under
 CC BY 4.0. Neither text is redistributed here.
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). The debate text in `data/` stays under the args.me corpus's
+CC BY 4.0 licence, and the other datasets keep their own licences, listed above.
