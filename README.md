@@ -6,21 +6,23 @@ Many search and RAG systems work in two stages: a fast *retriever* finds candida
 *reranker* reads each candidate alongside the query and reorders them. This project measures that
 second stage on scientific claims (SciFact) and financial questions (FiQA), then on six
 stance-retrieval test sets built from debate arguments (args.me, IBM), contracts (ContractNLI, MAUD), and
-financial news (SEntFiN, forex headlines).
-
-## Who did what
-
-This project was built with Claude, Anthropic's AI assistant, through Claude Code.
-
-- **Me:** the idea of testing RAG retrieval and reranking on many kinds of stance, the choice of areas to
-  test (including contracts and financial news), and the decisions on what to run and publish.
-- **Claude:** finding datasets, drafting the merger and finance claims, writing much of the code, running and
-  analysing experiments, searching the literature, and drafting this README.
-
-I approved the merger and finance claims before they were scored. No lawyer or finance expert has reviewed
-them. "We" below means the two of us.
+financial news (SEntFiN, forex headlines). I built it with Claude; see [Who did what](#who-did-what).
 
 ## Findings
+
+**The short version:** ask a search system for clauses that *support* a statement and it returns clauses from both sides,
+because it matches topics, not positions. A standard reranker does not fix this. A model that is told the statement
+and the side does, and for the fine wording of merger agreements it takes an LLM.
+
+The table shows the average **side margin**: of the top 10 results, the right-side ones minus the wrong-side ones, divided
+by 10. 0 means the system cannot tell the sides apart, and 1 is perfect. All rows rerank the same 50 hybrid search candidates.
+
+| Test set | Statements | Standard reranker (MiniLM) | Small NLI | Qwen 9B (laptop) | DeepSeek (API) |
+|---|---|---|---|---|---|
+| Debates, reasons only | 64 | +0.002 | **+0.784** | not tested | not tested |
+| Financial news (SEntFiN) | 71 | +0.015 | **+0.492** | not tested | not tested |
+| NDA clauses | 7 | 0.000 | +0.243 | +0.379 | **+0.400** |
+| Merger agreements | 14 | +0.014 | +0.154 | +0.521 | **+0.614** |
 
 1. **Reranking helped only where the retriever was weak.** On FiQA, a MiniLM reranker raised BM25 by
    0.110 nDCG@10 and hybrid search by 0.051, but gave no detectable gain over dense retrieval, which
@@ -38,10 +40,31 @@ them. "We" below means the two of us.
    help.
 5. **LLMs do much better on merger agreements.** Across 14 statements, DeepSeek V4 Pro had an average side
    margin of +0.61, against +0.21 for the larger NLI model (p = 0.0002). Qwen3.5-9B, a free model
-   running on a laptop, scored +0.52 (p = 0.002), but took two to three minutes per search.
-6. **On financial news it keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
+   running on a laptop, scored +0.52 (p = 0.002), but took two to three minutes per search. On NDAs the
+   LLMs' lead over NLI is not statistically clear.
+6. **On financial news NLI keeps up with a specialist.** Asked for bullish or bearish headlines, NLI
    did about as well as FinBERT, a finance sentiment model. It can also tell *which* asset a headline
    is good for, which FinBERT cannot.
+
+**What I would take from this in practice:**
+
+- **If only relevance matters,** test whether the reranker helps before paying for it. A good dense retriever may not need one.
+- **If the side matters,** give the reranker the statement and the side as separate inputs. A small NLI model is fast
+  (about 2 seconds for 50 merger excerpts on a laptop) and worked well on debates and headlines.
+- **If the answer turns on fine legal wording,** use an LLM, and check the search step too. A reranker cannot rank a clause
+  that search never found.
+
+## Who did what
+
+This project was built with Claude, Anthropic's AI assistant, through Claude Code.
+
+- **Me:** the idea of testing RAG retrieval and reranking on many kinds of stance, the choice of areas to
+  test (including contracts and financial news), and the decisions on what to run and publish.
+- **Claude:** finding datasets, drafting the merger and finance claims, writing much of the code, running and
+  analysing experiments, searching the literature, and drafting this README.
+
+I approved the merger and finance claims before they were scored. No lawyer or finance expert has reviewed
+them. "We" below means the two of us.
 
 ## Does reranking help?
 
@@ -104,7 +127,7 @@ on [IBM's argument dataset](https://huggingface.co/datasets/ibm-research/argumen
 where 10 people judged each argument's side. We kept arguments with at least 0.9 stance confidence and
 0.7 quality, and reported the 64 topics outside its dev split. Models and settings were unchanged.
 
-**Side margin** is (right-side results - wrong-side results) / 10 in the top 10. 0 means blind to the side.
+Results are given as side margin, defined under [Findings](#findings).
 
 | System | All arguments (19,256) | Reasons only (10,585) |
 |---|---|---|
@@ -160,6 +183,8 @@ All decisions were made on the 61-contract dev split. The table is the 123-contr
 [MAUD](https://huggingface.co/datasets/theatticusproject/maud) has expert answers to fixed questions
 about merger agreements. Claude drafted statements for the seven questions whose answers truly
 conflict, and the wording was fixed before scoring anything. All 1,967 excerpts of up to 350 words form the corpus.
+This section and the next two cover those first seven statements;
+[seven more](#does-it-hold-on-new-merger-statements) were added later.
 
 | Statement | Side margin, hybrid + NLI | AUROC |
 |---|---|---|
@@ -229,7 +254,7 @@ judge would score with these candidates:
   the other (p = 0.03). Its margins on the three hard statements were +0.80, +0.60, and +0.50.
 - **Qwen met one of its two pass marks**, both set before the test:
   - *Beat large NLI on merger agreements with p below 0.05:* **missed.** It did better on 6 of 7 statements and worse
-    on 1 (p = 0.08).
+    on 1 (p = 0.08). With seven more statements the difference became clear; see the next section.
   - *Score at least +0.20 on each of the three hard statements:* **met, one only just.** It scored +0.80, +0.50, and
     +0.20. The last is the termination fee statement, where DeepSeek scored +0.50.
 - **Qwen favoured the right side on every statement.** Its margin was above zero on all 14 (7 merger, 7 NDA), though as low as +0.15 on
@@ -258,7 +283,7 @@ search. Qwen's times are estimated from its average time per text.
 ### Does it hold on new merger statements?
 
 Seven statements were too few to settle whether Qwen beats large NLI, so we added seven more from MAUD. Claude drafted
-them after checking samples of the excerpts, and Jonathan approved the wording. The wording and Qwen's pass marks were
+them after checking samples of the excerpts, and I approved the wording. The wording and Qwen's pass marks were
 fixed before any model scored them. The search, models, and prompt did not change. Side margin on the same 50 hybrid
 candidates:
 
@@ -385,7 +410,7 @@ wording, so that counted as a miss.
 - The LLMs were tested only on contracts, with one prompt.
 - The FiQA queries are the first 200 by ID, not a random sample.
 - Several comparisons are reported without a multiple-testing correction.
-- The args.me and contract sets are small. The 18 args.me queries come from nine claims, and each supporting/opposing pair
+- The args.me set is small. The 18 args.me queries come from nine claims, and each supporting/opposing pair
   mirrors the other, so they are not 18 independent tests.
 - The contract sets are small (14 merger and 7 NDA statements), and some merger statements share excerpts or wording.
 - Three of the new merger statements have only 10 or 11 excerpts on one side, which makes their scores less stable.
@@ -526,12 +551,16 @@ uv run python scripts/compare_finance.py --suffix _fullquery
 
 ## Next steps
 
+- Have a lawyer review the 14 merger statements and a sample of the labels
 - Vary the number of candidates reranked on SciFact and FiQA
-- Have a lawyer review the merger statements
 - Test LLMs on debates and financial news
 - Add central bank statements, labelled as favouring tighter or looser policy
 
 ## Data credit
+
+The debate test set in `data/` is built from the [args.me corpus](https://zenodo.org/records/4139439) by Ajjour et al.,
+released under CC BY 4.0. We kept a subset of its arguments and put each one's claim in front of its text. SciFact and
+FiQA are used through [BEIR](https://github.com/beir-cellar/beir) and are not redistributed here.
 
 ContractNLI is by Yuta Koreeda and Christopher D. Manning
 ([Findings of EMNLP 2021](https://aclanthology.org/2021.findings-emnlp.164/)), released under
